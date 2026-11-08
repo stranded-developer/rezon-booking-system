@@ -106,6 +106,9 @@ from (values
 ) as v (key, type_key, name, minutes, price_cents, sort)
 join public.resource_types rt on rt.key = v.type_key;
 
+-- D118: Single and Double Session can be booked online for longer, made of the packages.
+update public.experiences set extendable = true where key in ('quick_race', 'double_race');
+
 -- Happy Hour applies by itself; the student price only when the customer asks for it.
 -- Where both match, the cheapest wins, so Happy Hour beats the student price (D66).
 insert into public.experience_promos (experience_id, name, days_of_week, start_time, end_time, price_cents, claimed, sort)
