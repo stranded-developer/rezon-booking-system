@@ -23,7 +23,7 @@ The back office lives in the POS app under `/admin` and needs a superadmin opera
 | **What's on** (D69) | The website's pop-up and banner: title, a highlight line, a description, a button (label and link, both or neither), the dates to show between, whether it appears as a pop-up, a banner or both, on/off. |
 | **Opening hours** | Per day: open/close or closed. |
 | **Booking rules** | Booking window days (92 at launch, D104), online cutoff minutes, no-show hold, **arrive early** (D85), hold TTL, walk-in last-open minutes, **booking alerts to** (an email address for every confirmed online booking, D105), **bookings open from** (the first bookable date, D110). |
-| **Membership tiers** | Name, discount %, monthly price, free races a month and the roll-over cap, both set in races of one session each and stored as minutes (D119). Price change flow below. |
+| **Membership tiers** | Name, discount %, monthly price, monthly free minutes, balance cap. Price change flow below. |
 | **Members** | Search; view tier, status, period end and balance ledger. Actions: manual balance adjustment (±minutes, reason), reissue QR (revokes old; the new code is shown once for printing), **add a complimentary member** (no billing, reason required, optional end date). Tier change and cancel-at-period-end arrive with Stripe (Phase 5). |
 | **Referral codes** | Generate (auto 6-char) or bulk generate N. Fields: type (% or $), value, max uses, optional expiry. Live usage `uses_count / max_uses`. Deactivate. Redemption list. |
 | **Staff** | Add cashier/superadmin, set/reset PIN, deactivate. A superadmin can't deactivate themselves if they are the last active superadmin. |

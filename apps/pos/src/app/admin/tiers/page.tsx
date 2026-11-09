@@ -21,8 +21,6 @@ interface Tier {
 export default function TiersPage() {
   const { api } = usePos();
   const { data, error, reload } = useApiData<{ tiers: Tier[] }>("/admin/tiers");
-  const settings = useApiData<{ settings: { session_minutes: number } }>("/admin/settings");
-  const sessionMinutes = settings.data?.settings.session_minutes ?? 30;
   const sync = useAction();
   const [synced, setSynced] = useState<string | null>(null);
   const unsynced = (data?.tiers ?? []).filter((t) => t.active && !t.stripe_price_id).length;
@@ -30,7 +28,7 @@ export default function TiersPage() {
     <>
       <PageHeader
         title="Membership tiers"
-        description={`Discount, monthly price, free races and roll-over cap for each tier. A free race is one ${sessionMinutes}-minute session. Prices include GST. A price change moves billed members to the new price from their next renewal and emails them.`}
+        description="Discount, monthly price, free play and balance cap for each tier. Prices include GST. A price change moves billed members to the new price from their next renewal and emails them."
         actions={
           <Button
             disabled={sync.busy}
@@ -51,21 +49,20 @@ export default function TiersPage() {
       {synced ? <p className="mb-4 text-sm text-emerald-300">{synced}</p> : null}
       <div className="grid gap-4 lg:grid-cols-3">
         {(data?.tiers ?? []).map((t) => (
-          <TierCard key={`${t.id}-${sessionMinutes}`} tier={t} sessionMinutes={sessionMinutes} onSaved={reload} />
+          <TierCard key={t.id} tier={t} onSaved={reload} />
         ))}
       </div>
     </>
   );
 }
 
-function TierCard({ tier, sessionMinutes, onSaved }: { tier: Tier; sessionMinutes: number; onSaved: () => void }) {
+function TierCard({ tier, onSaved }: { tier: Tier; onSaved: () => void }) {
   const { api } = usePos();
   const benefits = useAction();
   const price = useAction();
   const [discount, setDiscount] = useState(bpToInput(tier.discount_bp));
-  // Free play is stored in minutes but set in races, one race being one session.
-  const [free, setFree] = useState(String(tier.monthly_free_minutes / sessionMinutes));
-  const [cap, setCap] = useState(String(tier.max_balance_minutes / sessionMinutes));
+  const [free, setFree] = useState(String(tier.monthly_free_minutes));
+  const [cap, setCap] = useState(String(tier.max_balance_minutes));
   const [newPrice, setNewPrice] = useState(centsToInput(tier.monthly_price_cents));
   const [reason, setReason] = useState("");
   const [saved, setSaved] = useState<string | null>(null);
@@ -79,10 +76,10 @@ function TierCard({ tier, sessionMinutes, onSaved }: { tier: Tier; sessionMinute
           <Field label="% off">
             <Input inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} />
           </Field>
-          <Field label="Free races/mo">
+          <Field label="Free min/mo">
             <Input inputMode="numeric" value={free} onChange={(e) => setFree(e.target.value)} />
           </Field>
-          <Field label="Roll-over cap (races)">
+          <Field label="Balance cap">
             <Input inputMode="numeric" value={cap} onChange={(e) => setCap(e.target.value)} />
           </Field>
         </div>
@@ -92,7 +89,7 @@ function TierCard({ tier, sessionMinutes, onSaved }: { tier: Tier; sessionMinute
           disabled={benefits.busy || bp === null || !/^\d+$/.test(free) || !/^\d+$/.test(cap)}
           onClick={() =>
             void benefits.run(async () => {
-              await api(`/admin/tiers/${tier.id}`, { method: "PATCH", body: { discountBp: bp, monthlyFreeMinutes: Number(free) * sessionMinutes, maxBalanceMinutes: Number(cap) * sessionMinutes } });
+              await api(`/admin/tiers/${tier.id}`, { method: "PATCH", body: { discountBp: bp, monthlyFreeMinutes: Number(free), maxBalanceMinutes: Number(cap) } });
               setSaved("Benefits saved");
               onSaved();
             })
