@@ -88,9 +88,13 @@ describe("T20: validateReferral", () => {
     expect(validateReferral({ code: "ABC234", type: "fixed", value: 5_00 })).toEqual([]);
   });
 
+  it("accepts a 100% percent code (D120)", () => {
+    expect(validateReferral({ code: "ABC234", type: "percent", value: 10_000 })).toEqual([]);
+  });
+
   it.each([
     ["0%", { code: "A", type: "percent", value: 0 } as const],
-    ["100%", { code: "A", type: "percent", value: 10_000 } as const],
+    ["over 100%", { code: "A", type: "percent", value: 10_001 } as const],
     ["$0", { code: "A", type: "fixed", value: 0 } as const],
     ["negative $", { code: "A", type: "fixed", value: -5 } as const],
   ])("rejects %s", (_name, r) => {

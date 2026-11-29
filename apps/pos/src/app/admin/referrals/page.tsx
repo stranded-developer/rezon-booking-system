@@ -99,7 +99,7 @@ function GenerateDialog({ onClose, onCreated }: { onClose: () => void; onCreated
   const discount = type === "percent" ? parsePercent(value) : parseDollars(value);
   const uses = /^\d+$/.test(maxUses) ? Number(maxUses) : 0;
   const n = /^\d+$/.test(count) ? Number(count) : 0;
-  const valid = discount !== null && discount > 0 && (type === "fixed" || discount < 10_000) && uses >= 1 && n >= 1 && n <= 100;
+  const valid = discount !== null && discount > 0 && (type === "fixed" || discount <= 10_000) && uses >= 1 && n >= 1 && n <= 100;
 
   if (created) {
     return (

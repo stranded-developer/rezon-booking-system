@@ -1,6 +1,6 @@
 -- Business-critical constraints and triggers (spec/data-model.md).
 begin;
-select plan(48);
+select plan(49);
 
 -- ── Fixtures ────────────────────────────────────────────────────────────────
 insert into auth.users (id, email, aud, role) values
@@ -206,10 +206,14 @@ select throws_ok(
   '23514', null,
   'uses_count above max_uses is rejected'
 );
-select throws_ok(
+select lives_ok(
   $$ insert into referral_codes (discount_type, discount_value, max_uses) values ('percent', 10000, 5) $$,
+  'a 100% referral code is allowed (D120)'
+);
+select throws_ok(
+  $$ insert into referral_codes (discount_type, discount_value, max_uses) values ('percent', 10001, 5) $$,
   '23514', null,
-  'a 100% referral code is rejected'
+  'a referral code over 100% is rejected'
 );
 select throws_ok(
   $$ insert into referral_codes (code, discount_type, discount_value, max_uses) values ('ABCDE0', 'fixed', 100, 5) $$,

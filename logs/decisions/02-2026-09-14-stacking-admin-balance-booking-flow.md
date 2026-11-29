@@ -26,7 +26,9 @@
 
 **Decision:** No cap. Step 5 of the D2 algorithm is removed.
 
-With multiplicative stacking, the lowest possible total is still above $0 unless an admin sets a happy hour or referral discount to 100%. **Back office validation must reject any percentage that is ≥ 100% or < 0%.** That is the only safety rail.
+With multiplicative stacking, the lowest possible total is still above $0 unless an admin sets a happy hour or referral discount to 100%.
+
+> **Updated by D120 (2026-11-29):** percentage referral codes may now be exactly 100% (free). Happy hour and member percentages are still capped below 100%. **Back office validation must reject any percentage that is ≥ 100% or < 0%.** That is the only safety rail.
 
 ---
 

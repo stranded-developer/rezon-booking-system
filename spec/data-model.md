@@ -217,7 +217,7 @@ Balance = `sum(delta_minutes)` per member. Balance writes lock the member row (`
 referral_codes
   code            citext unique  -- 6 chars from 23456789ABCDEFGHJKMNPQRSTUVWXYZ
   discount_type   text check in ('percent','fixed')
-  discount_value  int            -- bp if percent (0<x<10000), cents if fixed (>0)
+  discount_value  int            -- bp if percent (0<x≤10000, D120), cents if fixed (>0)
   max_uses        int check > 0
   uses_count      int default 0, check (uses_count <= max_uses)
   valid_until     timestamptz null

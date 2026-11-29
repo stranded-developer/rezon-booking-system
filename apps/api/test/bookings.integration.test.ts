@@ -337,6 +337,24 @@ describe("holds", () => {
     expect(ics?.content.split("\r\n").every((l) => Buffer.byteLength(l) <= 75)).toBe(true);
   });
 
+  it("a 100% percentage code makes the booking free and confirms it without payment (D120)", async () => {
+    const { data: code } = await ctx.db.from("referral_codes").insert({ discount_type: "percent", discount_value: 10_000, max_uses: 1 }).select("id, code").single();
+    try {
+      const slot = { date: "2030-02-23", startTime: "12:00", durationMinutes: 60, referralCode: code!.code };
+      const q = await api("/public/quote", { body: { resourceTypeId: typeId, ...slot } });
+      expect(q.json.quote).toMatchObject({ totalCents: 0, referral: { code: code!.code } });
+      const r = await api("/bookings/hold", { body: holdBody({ ...slot, expectedTotalCents: 0 }) });
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      expect(r.json).toMatchObject({ status: "confirmed" });
+      const row = (await ctx.db.from("bookings").select("status, total_cents").eq("id", r.json.bookingId).single()).data!;
+      expect(row).toEqual({ status: "confirmed", total_cents: 0 });
+      const used = (await ctx.db.from("referral_codes").select("uses_count").eq("id", code!.id).single()).data!;
+      expect(used.uses_count).toBe(1);
+    } finally {
+      await ctx.db.from("referral_codes").update({ active: false }).eq("id", code!.id);
+    }
+  });
+
   it("emails the venue every confirmed booking, with the customer's details, when an alert address is set (D105)", async () => {
     const { data: before } = await ctx.db.from("venue_settings").select("booking_alert_email").eq("id", 1).single();
     const alertTo = `alerts-${run}@raceground.test`;

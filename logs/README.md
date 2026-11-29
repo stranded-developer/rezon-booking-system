@@ -13,7 +13,7 @@ Everything that was planned, decided and built, one file per step so each can be
 3. **When a rule seems odd,** search `decisions/` for its D-number (e.g. `D48`). Later decision files supersede earlier ones; each file's header says what it supersedes.
 4. **Planning history** (the original plan and questions Q1–Q23) is in `planning/`. It's background only.
 
-## Current status (2026-11-09)
+## Current status (2026-11-29)
 
 | Area | State |
 |---|---|
@@ -153,6 +153,7 @@ Everything that was planned, decided and built, one file per step so each can be
 | 66 | Every happy hour on one screen; the website shows the real days | [build/66-happy-hours-one-screen.md](build/66-happy-hours-one-screen.md) |
 | 67 | A simulator session booked for longer, made of the packages | [build/67-longer-simulator-sessions.md](build/67-longer-simulator-sessions.md) |
 | 68 | Free races per tier built then reverted; a fresh database's extendable packages | [build/68-free-races-reverted.md](build/68-free-races-reverted.md) |
+| 69 | A percentage referral code can be 100% off | [build/69-full-percent-referral.md](build/69-full-percent-referral.md) |
 
 ## Decisions
 
@@ -166,6 +167,7 @@ Everything that was planned, decided and built, one file per step so each can be
 | [06 — 2026-09-15](decisions/06-2026-09-15-booking-site-accounts.md) | D54–D57: daily reminders ✅, three Vercel projects, confirmed-email account linking, re-showable member QR |
 | [07 — 2026-09-15](decisions/07-2026-09-15-booking-website.md) | D58–D63: venue details + photos in the back office ✅, lighter public look ✅, join online account-first ✅, memberships paid at the counter ✅, optional reason on complimentary members ✅, 30-minute sessions with free play in sessions ✅ |
 | [16 — 2026-11-05](decisions/16-2026-11-05-happy-hours-longer-sessions.md) | D117–D118: **every happy hour on one screen**, each editable, one edit for every package's Happy Hour; the website shows the real days; **simulator sessions booked for longer**, made of the packages (exact length first, else longest first), each priced at its own start time |
+| [18 — 2026-11-29](decisions/18-2026-11-29-full-percent-referral.md) | D120: **a percentage referral code can be 100% off** (supersedes the referral part of D10); happy hour and member percentages still below 100% |
 | [17 — 2026-11-09](decisions/17-2026-11-09-free-races-kept.md) | D119: free play per tier **stays as set in the back office**; the 2 / 4 / 8 change was reverted |
 | [15 — 2026-10-29](decisions/15-2026-10-29-twelve-month-plan-walk-in-packages.md) | D114–D116: **a 12-month membership paid monthly** (12 payments then it stops, the member can't cancel; the card terminal can't do rolling payments, so rolling is by phone QR), **walk-in packages** (30 min / 1 hr / 2 hr, paid up front, priced in the back office, nothing to pay at the end), **or paid at the end** at the price when they started; the 12-month plan on the website; "monthly until cancelled" stated plainly |
 | [14 — 2026-10-13](decisions/14-2026-10-13-explore-wording-happy-hour.md) | D96–D113: Explore → top of home, "x FREE RACES PER MONTH", **the cards follow the owner's mockups with the normal price big (supersedes the "from" price)**, happy hour marked in the times and the summary, the big arrive-early notice, **no refund inside 24 hours (supersedes the 50% refund)**, the owner's terms, an existing account is named on sign-up, booking 3 months ahead, booking alerts to the venue, group bookings, the happy-hour price in each slot, the members' nights line, the RG site icon, bookings from 7 November, game picking for 1-hour sessions only, **the cards' price back to "from $29.00 · 30 min" (supersedes D98's big normal price)** |

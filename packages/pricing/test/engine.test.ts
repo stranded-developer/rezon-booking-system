@@ -198,6 +198,19 @@ describe("referral codes (spec D25)", () => {
     expect(r.discount?.amountCents).toBe(27_00);
   });
 
+  it("D120: a 100% percentage code makes the session free", () => {
+    const r = priceSession(
+      base({
+        startAt: aest("2026-09-16T11:00:00"),
+        endAt: aest("2026-09-16T12:00:00"),
+        referral: { code: "ABC234", type: "percent", value: 10_000 },
+      }),
+    );
+    expect(r.totalCents).toBe(0);
+    expect(r.gstCents).toBe(0);
+    expect(r.discount).toMatchObject({ kind: "referral_percent", valueBp: 10_000, amountCents: 27_00 });
+  });
+
   it("T19: percentage code stacks multiplicatively with happy hour", () => {
     const r = priceSession(
       base({
@@ -413,6 +426,7 @@ describe("input validation", () => {
     ["unknown time zone", base({ ...ok, timeZone: "Mars/Olympus" })],
     ["100% member discount", base({ ...ok, member: { tierName: "X", discountBp: 10_000 } })],
     ["negative member discount", base({ ...ok, member: { tierName: "X", discountBp: -1 } })],
+    ["over 100% referral", base({ ...ok, referral: { code: "A", type: "percent", value: 10_001 } })],
     ["0% referral", base({ ...ok, referral: { code: "A", type: "percent", value: 0 } })],
     ["$0 fixed referral", base({ ...ok, referral: { code: "A", type: "fixed", value: 0 } })],
     ["fractional cents referral", base({ ...ok, referral: { code: "A", type: "fixed", value: 1.5 } })],
@@ -456,7 +470,7 @@ describe("invariants over randomised sessions", () => {
       const member = pick < 0.33 ? [silver, gold, diamond][Math.floor(rand() * 3)]! : undefined;
       const referral =
         pick >= 0.33 && pick < 0.5
-          ? ({ code: "R", type: "percent", value: 1 + Math.floor(rand() * 9998) } as const)
+          ? ({ code: "R", type: "percent", value: 1 + Math.floor(rand() * 10_000) } as const)
           : pick >= 0.5 && pick < 0.66
             ? ({ code: "R", type: "fixed", value: 1 + Math.floor(rand() * 10_000) } as const)
             : undefined;

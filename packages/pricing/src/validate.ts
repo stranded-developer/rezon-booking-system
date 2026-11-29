@@ -50,11 +50,12 @@ function overlaps(a: WindowLike, b: WindowLike): boolean {
   );
 }
 
-function checkBp(value: number, path: string, issues: ValidationIssue[], allowZero: boolean): void {
-  if (!Number.isInteger(value) || value < 0 || value >= 10_000 || (!allowZero && value === 0)) {
+function checkBp(value: number, path: string, issues: ValidationIssue[], allowZero: boolean, allowFull = false): void {
+  if (!Number.isInteger(value) || value < 0 || value > (allowFull ? 10_000 : 9_999) || (!allowZero && value === 0)) {
+    const upper = allowFull ? "100% or less" : "less than 100%";
     issues.push({
       path,
-      message: allowZero ? "Percentage must be 0% or more and less than 100%" : "Percentage must be more than 0% and less than 100%",
+      message: allowZero ? `Percentage must be 0% or more and ${upper}` : `Percentage must be more than 0% and ${upper}`,
     });
   }
 }
@@ -116,7 +117,7 @@ export function validateHappyHours(happyHours: HappyHour[]): ValidationIssue[] {
 
 export function validateReferral(referral: ReferralDiscount): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
-  if (referral.type === "percent") checkBp(referral.value, "value", issues, false);
+  if (referral.type === "percent") checkBp(referral.value, "value", issues, false, true); // up to 100% (D120)
   else checkCents(referral.value, "value", issues, 1);
   return issues;
 }

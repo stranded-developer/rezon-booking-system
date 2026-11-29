@@ -55,7 +55,7 @@ HappyHour = { id, name, resourceTypeIds: string[] | null /* null = all */, daysO
 - `endAt < startAt`
 - both `member` and `referral` given
 - `freeMinutes` given without `member`
-- a percentage `≥ 10000` or `< 0`
+- a percentage `≥ 10000` or `< 0` (a referral percentage may be exactly `10000`, D120)
 - a fixed amount `≤ 0`
 - a negative rate
 
@@ -149,7 +149,7 @@ Free-play example line: `10:00–10:45  45 min free play (member balance)  $0.00
 
 - `validateRateBands(bands)`: rejects overlap within the same resource type and day, rejects `start ≥ end`, rejects a bad time format, rejects a negative rate.
 - `validateHappyHours(hhs)`: rejects overlap for any shared resource type and day, rejects `start ≥ end`, rejects discount outside `0 < bp < 10000`.
-- `validateReferral(r)`: percent `0 < bp < 10000`; fixed `> 0`.
+- `validateReferral(r)`: percent `0 < bp ≤ 10000` (100% allowed, D120); fixed `> 0`.
 - `validateTier(t)`: `0 ≤ bp < 10000`, price `≥ 0`, allowance `≥ 0`, cap `≥ 0`.
 
 ## 8. Required test cases

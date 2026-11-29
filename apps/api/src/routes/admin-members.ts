@@ -169,7 +169,7 @@ adminMemberRoutes.get("/referral-codes", validate("query", z.object({ include: z
 });
 
 const CodeValue = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("percent"), value: z.number().int().min(1).max(9999) }),
+  z.object({ type: z.literal("percent"), value: z.number().int().min(1).max(10_000) }), // up to 100% (D120)
   z.object({ type: z.literal("fixed"), value: z.number().int().min(1).max(1_000_000) }),
 ]);
 

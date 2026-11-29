@@ -298,7 +298,11 @@ describe("referral codes", () => {
   });
 
   it("validates values", async () => {
-    expect((await admin("/referral-codes", { body: { type: "percent", value: 10000, maxUses: 1 } })).status).toBe(422);
+    expect((await admin("/referral-codes", { body: { type: "percent", value: 10001, maxUses: 1 } })).status).toBe(422);
+    // A 100% code is allowed (D120).
+    const full = await admin("/referral-codes", { body: { type: "percent", value: 10000, maxUses: 1 } });
+    expect(full.status).toBe(201);
+    expect(full.json.codes[0]).toMatchObject({ discount_type: "percent", discount_value: 10000 });
     expect((await admin("/referral-codes", { body: { type: "fixed", value: 0, maxUses: 1 } })).status).toBe(422);
     expect((await admin("/referral-codes", { body: { type: "fixed", value: 100, maxUses: 1, count: 101 } })).status).toBe(422);
   });

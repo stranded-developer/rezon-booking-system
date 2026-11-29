@@ -30,9 +30,10 @@ function assertInteger(value: number, name: string, min: number): void {
   }
 }
 
-function assertBp(value: number, name: string, allowZero: boolean): void {
-  if (!Number.isSafeInteger(value) || value < 0 || value >= 10_000 || (!allowZero && value === 0)) {
-    throw new PricingError(`${name} must be ${allowZero ? "0" : "1"}–9999 basis points, got ${value}`);
+function assertBp(value: number, name: string, allowZero: boolean, allowFull = false): void {
+  const max = allowFull ? 10_000 : 9_999;
+  if (!Number.isSafeInteger(value) || value < 0 || value > max || (!allowZero && value === 0)) {
+    throw new PricingError(`${name} must be ${allowZero ? "0" : "1"}–${max} basis points, got ${value}`);
   }
 }
 
@@ -47,7 +48,8 @@ function validateDiscounts(
   }
   if (member) assertBp(member.discountBp, "member.discountBp", true);
   if (referral) {
-    if (referral.type === "percent") assertBp(referral.value, "referral.value", false);
+    // A referral code may be 100% off, which makes the session free (D120).
+    if (referral.type === "percent") assertBp(referral.value, "referral.value", false, true);
     else assertInteger(referral.value, "referral.value (cents)", 1);
   }
   if (freeMinutes !== undefined) {
