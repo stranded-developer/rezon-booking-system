@@ -23,6 +23,12 @@
 
 - An existing API test still expected 100% to be refused; updated to 100.01%.
 
+**Live database**
+
+- `supabase db push` was refused (403: this computer's Supabase login has no access to the Racegrounds project).
+- On 2026-11-29 the owner ran the migration's SQL by hand in the Supabase SQL Editor. They confirmed it by reading the live constraint, which now shows `discount_value <= 10000`.
+
 **Still to do**
 
-- The live (hosted) database needs this migration before 100% codes can be made there. Ask the owner before pushing it.
+- Supabase's migration history doesn't know this migration was applied. Once the CLI login has access again, run `supabase migration repair --status applied 20261129000100` before the next `supabase db push`, or that push will try to apply it again and fail.
+- Not yet checked from here: whether the migrations from steps 63–67 are on the live database (the refusal came before the dry run listed anything).
