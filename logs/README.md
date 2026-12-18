@@ -78,7 +78,7 @@ Everything that was planned, decided and built, one file per step so each can be
 | Gift cards: sold online, posted, tracked; bulk codes (70) | ✅ Built and verified — **live 2026-12-18**, Australia Post postage working |
 | Events / Tournaments page, interest, winners; happy hour off the front page (71) | ✅ Built and verified — **live 2026-12-18**; **photos to upload** ([72](build/72-website-update-checks.md)) |
 | Free hours without a membership, "Hours to give" (75) | ✅ Built and verified — **live 2026-12-18** ([76](build/76-go-live-website-update.md)) |
-| Closing times to online booking, one day or every week (77) | ✅ Built and verified — **`supabase db push` before deploying** |
+| Closing times to online booking, one day or every week (77) | ✅ Built and verified — **live 2026-12-18** |
 | Real emails (Resend) | ✅ Built (7b); needs a verified domain to switch on |
 | Deploy configuration + go-live runbook (7a) | ✅ Built and verified |
 | Deploy itself (Vercel + hosted Supabase) | 🚧 **Deployed by the owner.** API `raceground-api.vercel.app`, site `raceground-booking.eatzyeats.com`, POS `raceground-pos.eatzyeats.com`. The owner has applied the Phase 8 migrations; the live site now shows the new hours, prices, tiers and experiences. **Before deploying 8i–8p, run `supabase db push` first** — the new API reads the games, member-price and tile tables and the arrive-early setting. See [build/35](build/35-game-track-car.md) and [build/39](build/39-home-tiles.md). |

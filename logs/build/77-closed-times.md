@@ -17,3 +17,9 @@
 **Issues found and fixed**
 
 - The check first failed for the API's own database login (permission on the helper functions). The database tests ran as the owner and didn't notice; they now also run the check as `service_role`.
+
+**Live (2026-12-18, user approved)**
+
+- `supabase db push`: only `20261218000100_booking_blocks.sql` (dry run first), then `git push` (1acca97..9f63ff1).
+- Checked: the new API answers `/admin/booking-blocks` (401 without login, so it is there); `/public/availability` still lists times (23 on a day a week ahead, all free), so the new database lookup works on the live database; website and back office answer, and the back office page was rebuilt right after the push.
+- Not checked from here: the card itself (the back office needs a login). Nothing was added to the live list.
