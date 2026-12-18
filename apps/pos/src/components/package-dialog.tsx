@@ -231,7 +231,7 @@ export function PackageDialog({
             <p className="rounded-xl bg-ink-850 p-4 text-sm text-ink-200">Member card, referral code, free play or a student price are given when the table closes.</p>
           ) : (
           <>
-          <Field label="Member card, referral code or search" hint="Optional. Scan, or type a code / name / phone and press Enter">
+          <Field label="Member card, gift card, referral code or search" hint="Optional. Scan, or type a code / name / phone and press Enter">
             <Input ref={scanRef} value={scan} onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => void onScanKey(e)} placeholder="Scan or type…" />
           </Field>
 
@@ -255,7 +255,7 @@ export function PackageDialog({
                 <div>
                   <div className="text-lg font-semibold">{member.name}</div>
                   <div className="text-sm text-emerald-200">
-                    {member.tierName} · {percent(member.discountBp)} off · {member.memberNo}
+                    {member.hoursOnly ? `Hours only · ${member.balanceMinutes} min` : `${member.tierName} · ${percent(member.discountBp)} off`} · {member.memberNo}
                   </div>
                   <div className="mt-1 text-xs text-amber-200">Confirm the name with the customer.</div>
                 </div>
@@ -294,7 +294,9 @@ export function PackageDialog({
 
           {referralCode ? (
             <div className="flex items-center justify-between rounded-xl bg-sky-400/10 p-4 ring-1 ring-sky-400/30">
-              <div className="font-semibold">Referral {referralCode}</div>
+              <div className="font-semibold">
+                {quote?.referral?.giftCard ? "Gift card" : "Referral"} {referralCode}
+              </div>
               <Button
                 size="sm"
                 variant="ghost"

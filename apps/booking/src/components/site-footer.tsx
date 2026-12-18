@@ -51,7 +51,9 @@ export function SiteFooter({ venue }: { venue: PublicConfig["venue"] | null }) {
             <ul className="mt-4 space-y-2 text-sm text-ink-600">
               {[
                 { href: "/book", label: "Book a session" },
-                { href: "/tournaments", label: "Tournaments" },
+                { href: "/tournaments", label: "Events / Tournaments" },
+                { href: "/tournaments/winners", label: "Winners" },
+                { href: "/gift-cards", label: "Gift cards" },
                 { href: "/membership", label: "Membership" },
                 { href: "/contact", label: "Hours and contact" },
                 { href: "/clothing", label: "Clothing" },

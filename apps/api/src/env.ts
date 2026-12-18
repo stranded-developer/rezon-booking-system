@@ -28,6 +28,8 @@ const BaseEnvSchema = z.object({
   /** Required when EMAIL_TRANSPORT is "resend". */
   RESEND_API_KEY: z.string().startsWith("re_").optional(),
   EMAIL_FROM: z.string().default("Racegrounds <hello@raceground.local>"),
+  /** Australia Post Postage Assessment Calculator key. Without it gift cards are posted at the fallback price (D123). */
+  AUSPOST_API_KEY: z.string().min(10).optional(),
   /** Comma-separated browser origins allowed to call the API. */
   CORS_ORIGINS: z
     .string()

@@ -5,6 +5,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { expect, test, type Page } from "@playwright/test";
 import { loadFixture, localSupabase } from "./fixture";
+import { payWithTestCard } from "./stripe";
 import { formatMinutes } from "../src/lib/format";
 import { clearInbox, firstLink, latestEmail } from "./mailpit";
 
@@ -18,7 +19,7 @@ test.skip(process.env.E2E_STRIPE !== "1", "Set E2E_STRIPE=1 and run `stripe list
 async function syncTiersWithStripe() {
   const f = loadFixture();
   const db = localSupabase();
-  const { data: tiers } = await db.from("membership_tiers").select("stripe_price_id").eq("active", true);
+  const { data: tiers } = await db.from("membership_tiers").select("stripe_price_id").eq("active", true).eq("hours_only", false);
   if (tiers?.every((t) => t.stripe_price_id !== null)) return;
 
   const anon = createClient(SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "", { auth: { persistSession: false } });
@@ -75,13 +76,7 @@ test("someone joins Silver online: account first, then pays on Stripe", async ({
   expect((await checkout).postDataJSON()).toMatchObject({ plan: "monthly" });
   await page.waitForURL(/checkout\.stripe\.com/, { timeout: 60_000 });
   await expect(page.getByText(/Silver/).first()).toBeVisible();
-  await page.getByPlaceholder("1234 1234 1234 1234").fill("4242424242424242");
-  await page.getByPlaceholder("MM / YY").fill("12" + String(new Date().getFullYear() + 2).slice(2));
-  await page.getByPlaceholder("CVC").fill("123");
-  const nameOnCard = page.getByPlaceholder("Full name on card");
-  if (await nameOnCard.isVisible().catch(() => false)) await nameOnCard.fill(f.joiner.name);
-  await shot(page, "web-10-membership-checkout");
-  await page.getByTestId("hosted-payment-submit-button").click();
+  await payWithTestCard(page, f.joiner.name);
 
   // ── Back on the account, active once Stripe's webhook lands ───────────────
   await page.waitForURL(/\/account/, { timeout: 90_000 });

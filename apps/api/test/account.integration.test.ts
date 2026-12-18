@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { sendDayBeforeReminders } from "../src/services/bookings.js";
 import { findMemberByQr } from "../src/services/lookup.js";
 import { call, cleanupTestData, makeStaff, operatorToken, PASSWORD, signIn, testContext, useOpeningHours, type CallOptions, type TestContext, type TestStaff } from "./helpers.js";
 
@@ -131,6 +132,59 @@ describe("signing in", () => {
     expect(r.status, JSON.stringify(r.json)).toBe(200);
     expect(r.json.customer.name).toBe("Casey Counter");
     expect(r.json.member).toMatchObject({ status: "active", eligible: true, tier: { name: "Gold", discountBp: 2000 }, balanceMinutes: 120, billedOnline: false });
+  });
+});
+
+describe("an account with free hours and no membership (D131)", () => {
+  const email = `hours-only-${run}@raceground.test`;
+  let hoursOnlyId: string;
+  let jwt: string;
+
+  it("is created in the back office with its hours", async () => {
+    const config = (await call(ctx, "/pos/config", { jwt: cashier.jwt, operatorToken: cashierOp })).json;
+    expect(config.hoursOnlyTierId).toBeTruthy();
+    const body = { name: "Hana Hours", email, tierId: config.hoursOnlyTierId, minutes: 90, reason: "Competition prize" };
+    const r = await admin("/members", body);
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    expect(r.json.member).toMatchObject({ hoursOnly: true, discountBp: 0, balanceMinutes: 90, eligible: true });
+    expect(r.json.card.qr).toMatch(/^rg:m:/);
+    hoursOnlyId = r.json.member.id;
+    expect((await findMemberByQr(ctx.db, r.json.card.qr)).id).toBe(hoursOnlyId);
+    const again = await admin("/members", body);
+    expect(again.status).toBe(409);
+    expect(again.json.error.code).toBe("already_member");
+  });
+
+  it("is never offered for sale, or listed as a tier", async () => {
+    const id = (await call(ctx, "/pos/config", { jwt: cashier.jwt, operatorToken: cashierOp })).json;
+    expect(id.tiers.map((t: { id: string }) => t.id)).not.toContain(id.hoursOnlyTierId);
+    expect((await api("/public/config")).json.tiers.map((t: { id: string }) => t.id)).not.toContain(id.hoursOnlyTierId);
+    expect((await admin("/tiers")).json.tiers.map((t: { id: string }) => t.id)).not.toContain(id.hoursOnlyTierId);
+    const sale = await call(ctx, "/pos/memberships/counter", { jwt: cashier.jwt, operatorToken: cashierOp, body: { name: "X", email: `x-${email}`, tierId: id.hoursOnlyTierId, months: 1, method: "cash" } });
+    expect(sale.status).toBe(422);
+  });
+
+  it("pays the normal price online, with no discount on the receipt, until the hours are used", async () => {
+    jwt = (await makeUser(email)).jwt;
+    expect((await me("", jwt)).json.member).toMatchObject({ hoursOnly: true, balanceMinutes: 90, billedOnline: false });
+    const plain = (await api("/public/quote", { jwt, body: request() })).json.quote;
+    expect(plain.totalCents).toBe(4000);
+    expect(JSON.stringify(plain.pricing)).not.toContain("Hours only");
+    const half = (await api("/public/quote", { jwt, body: request({ freeMinutes: 30 }) })).json.quote;
+    expect(half.totalCents).toBe(2000);
+    const r = await api("/bookings/hold", { jwt, body: { ...request({ freeMinutes: 60, startTime: "17:00" }), expectedTotalCents: 0, acceptTerms: true } });
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    expect(r.json.status).toBe("confirmed");
+    expect((await me("", jwt)).json.member.balanceMinutes).toBe(30);
+  });
+
+  it("can be moved to a complimentary tier and back", async () => {
+    const { data: gold } = await ctx.db.from("membership_tiers").select("id").eq("name", "Gold").single();
+    const { data: hours } = await ctx.db.from("membership_tiers").select("id").eq("hours_only", true).single();
+    expect((await admin(`/members/${hoursOnlyId}/tier`, { tierId: gold!.id })).json.mode).toBe("immediate");
+    expect((await api("/public/quote", { jwt, body: request() })).json.quote.totalCents).toBe(3200);
+    expect((await admin(`/members/${hoursOnlyId}/tier`, { tierId: hours!.id })).json.mode).toBe("immediate");
+    expect((await api("/public/quote", { jwt, body: request() })).json.quote.totalCents).toBe(4000);
   });
 });
 
@@ -263,6 +317,29 @@ describe("day-before reminders", () => {
     expect(ctx.email.outbox.filter((m) => m.template === "booking_reminder" && m.to === memberEmail)).toHaveLength(1);
     // Clean up for the back office tests: cancel both through the account.
     for (const ref of [tomorrow.json.ref, later.json.ref]) await api(`/me/bookings/${ref}/cancel`, { jwt: memberJwt, body: { expectedRefundCents: 0 } });
+  });
+
+  it("sends two at a time, stops when out of time, and a second run finishes the rest", async () => {
+    const holds: { bookingId: string; ref: string }[] = [];
+    for (const startTime of ["17:00", "17:30", "18:00"]) {
+      const r = await api("/bookings/hold", { jwt: memberJwt, body: { ...request({ date: "2030-03-05", startTime, freeMinutes: 30, durationMinutes: 30 }), expectedTotalCents: 0, acceptTerms: true } });
+      expect(r.status, JSON.stringify(r.json)).toBe(201);
+      holds.push(r.json as { bookingId: string; ref: string });
+    }
+    const deps = { env: ctx.env, db: ctx.db, clock: ctx.clock, stripe: ctx.stripe, email: ctx.email, postage: ctx.postage };
+    const mine = () => ctx.email.outbox.filter((m) => holds.some((h) => m.entityId === `${h.bookingId}:reminder`));
+
+    // Already out of time: each of the two senders does one booking, then stops; no retries are run.
+    const short = await sendDayBeforeReminders(deps, -1);
+    expect(short.sent + short.skipped).toBe(2);
+    expect(short.remaining).toBeGreaterThanOrEqual(1);
+    expect(short.retried).toBeNull();
+
+    // The daily job again: everything left is sent, nothing twice, and the retry pass runs.
+    const rest = await api("/cron/reminders", { method: "POST", headers: { Authorization: `Bearer ${CRON_SECRET}` } });
+    expect(rest.json).toMatchObject({ remaining: 0, retried: { sent: 0, failed: 0 } });
+    expect(mine().map((m) => m.entityId).sort()).toEqual(holds.map((h) => `${h.bookingId}:reminder`).sort());
+    for (const h of holds) await api(`/me/bookings/${h.ref}/cancel`, { jwt: memberJwt, body: { expectedRefundCents: 0 } });
   });
 });
 

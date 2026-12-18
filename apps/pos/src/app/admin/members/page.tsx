@@ -48,7 +48,7 @@ export default function MembersPage() {
     <>
       <PageHeader
         title="Members"
-        description="Look up members, adjust free-play balances and reissue cards. Memberships sold online or at the till appear here; you can also add complimentary ones."
+        description="Look up members, adjust free-play balances and reissue cards. Memberships sold online or at the till appear here; you can also add complimentary ones, or someone with free hours and no membership."
         actions={
           <Button variant="primary" onClick={() => setCreating(true)}>
             Add complimentary member
@@ -98,9 +98,14 @@ export default function MembersPage() {
 function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const { api, config } = usePos();
   const action = useAction();
-  const [form, setForm] = useState({ name: "", email: "", phone: "", tierId: "", validUntil: "", reason: "" });
+  const [form, setForm] = useState({ name: "", email: "", phone: "", tierId: "", validUntil: "", hours: "", reason: "" });
   const [created, setCreated] = useState<{ member: MemberSummary; card: { qr: string } } | null>(null);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const hoursOnly = form.tierId !== "" && form.tierId === config?.hoursOnlyTierId;
+  // Quarter hours, so 1.5 is fine; empty gives none.
+  const minutes = form.hours.trim() === "" ? 0 : /^\d+(\.\d+)?$/.test(form.hours.trim()) ? Number(form.hours.trim()) * 60 : NaN;
+  const minutesOk = Number.isInteger(minutes / 15) && minutes <= 6000;
 
   if (created) {
     return (
@@ -128,6 +133,7 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
           <Field label="Tier">
             <select value={form.tierId} onChange={set("tierId")} className="h-11 rounded-lg bg-ink-900 px-3 ring-1 ring-ink-700">
               <option value="">Choose…</option>
+              {config?.hoursOnlyTierId ? <option value={config.hoursOnlyTierId}>No membership (hours only)</option> : null}
               {config?.tiers.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} · {percent(t.discount_bp)} off
@@ -139,6 +145,13 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
             <Input type="date" value={form.validUntil} onChange={set("validUntil")} />
           </Field>
         </div>
+        <Field
+          label="Hours to give (optional)"
+          hint={!minutesOk ? "Use quarter hours, like 1.5, up to 100." : "Free time on simulators or billiards. 1.5 is an hour and a half."}
+        >
+          <Input inputMode="decimal" value={form.hours} onChange={set("hours")} placeholder="2" />
+        </Field>
+        {hoursOnly ? <p className="text-sm text-ink-400">No discount and no monthly free time: they pay the normal price once the hours are used. They can still buy a membership later and keep the hours.</p> : null}
         <Field label="Reason">
           <Input value={form.reason} onChange={set("reason")} placeholder="e.g. staff perk, sponsor" />
         </Field>
@@ -146,7 +159,7 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
         <Button
           variant="primary"
           className="w-full"
-          disabled={action.busy || !form.name.trim() || !form.tierId || (!form.email.trim() && !form.phone.trim()) || form.reason.trim().length < 3}
+          disabled={action.busy || !form.name.trim() || !form.tierId || !minutesOk || (!form.email.trim() && !form.phone.trim()) || form.reason.trim().length < 3}
           onClick={async () => {
             const r = await action.run(() =>
               api<{ member: MemberSummary; card: { qr: string } }>("/admin/members", {
@@ -155,6 +168,7 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
                   ...(form.email.trim() ? { email: form.email.trim() } : {}),
                   ...(form.phone.trim() ? { phone: form.phone.trim() } : {}),
                   tierId: form.tierId,
+                  ...(minutes > 0 ? { minutes } : {}),
                   ...(form.validUntil ? { validUntil: new Date(`${form.validUntil}T23:59:59+10:00`).toISOString() } : {}),
                   reason: form.reason.trim(),
                 },
@@ -206,11 +220,11 @@ function MemberDialog({ memberId, onClose, onChanged }: { memberId: string; onCl
             <div className="flex flex-wrap gap-2">
               <Badge tone={STATUS_TONE[m.status] ?? "grey"}>{m.status.replace("_", " ")}</Badge>
               <Badge tone="blue">
-                {m.tierName} · {percent(m.discountBp)} off
+                {m.hoursOnly ? "No membership (hours only)" : `${m.tierName} · ${percent(m.discountBp)} off`}
               </Badge>
-              <Badge tone="grey">
+              {m.hoursOnly ? null : (<Badge tone="grey">
                 {m.billing === "stripe" ? (m.termEndsAt ? "12-month plan" : "Monthly, until cancelled") : m.billing === "counter" ? "Paid at the counter" : "Complimentary"}
-              </Badge>
+              </Badge>)}
             </div>
             <div className="mt-3 text-ink-200">{m.email ?? m.phone}</div>
             {m.currentPeriodEnd ? <div className="text-ink-400">Valid until {when(m.currentPeriodEnd)}</div> : null}
@@ -260,6 +274,7 @@ function MemberDialog({ memberId, onClose, onChanged }: { memberId: string; onCl
               fixedTerm={m.termEndsAt !== null}
               status={m.status}
               tierName={m.tierName}
+              hoursOnly={m.hoursOnly}
               pendingTierId={m.pendingTierId}
               periodEnd={m.currentPeriodEnd ? when(m.currentPeriodEnd) : null}
               onChanged={() => {
@@ -324,6 +339,7 @@ function BillingSection({
   fixedTerm,
   status,
   tierName,
+  hoursOnly,
   pendingTierId,
   periodEnd,
   onChanged,
@@ -333,6 +349,7 @@ function BillingSection({
   fixedTerm: boolean;
   status: string;
   tierName: string;
+  hoursOnly: boolean;
   pendingTierId: string | null;
   periodEnd: string | null;
   onChanged: () => void;
@@ -349,7 +366,9 @@ function BillingSection({
     <div className="space-y-3 rounded-xl bg-ink-850 p-4">
       <h3 className="font-semibold">Membership</h3>
       <p className="text-sm text-ink-400">
-        {paid
+        {hoursOnly
+          ? "No membership: just the free hours on their account. Pick a tier below to give them a complimentary membership, or sell them one at the till."
+          : paid
           ? fixedTerm
             ? `12-month plan, billed monthly through Stripe — the payments stop by themselves after the 12th${periodEnd ? ` · next payment ${periodEnd}` : ""}.`
             : `Monthly through Stripe with no end date — renews every month until it's cancelled${periodEnd ? ` · next renewal ${periodEnd}` : ""}.`
@@ -361,6 +380,7 @@ function BillingSection({
       <div className="flex gap-2">
         <select aria-label="New tier" value={tierId} onChange={(e) => setTierId(e.target.value)} className="h-11 flex-1 rounded-lg bg-ink-900 px-3 ring-1 ring-ink-700">
           <option value="">Change tier from {tierName}…</option>
+          {!paid && !hoursOnly && config?.hoursOnlyTierId ? <option value={config.hoursOnlyTierId}>No membership (hours only)</option> : null}
           {tiers
             .filter((t) => (paid ? t.sellable : true))
             .map((t) => (

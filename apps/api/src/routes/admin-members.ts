@@ -1,12 +1,15 @@
 import { addDaysToDate, localToInstant, toLocal } from "@raceground/pricing";
-import { Hono } from "hono";
+import type { TablesInsert } from "@raceground/db";
+import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../context.js";
 import { ApiError, mapDbError } from "../errors.js";
 import { auditHeaders } from "../lib/audit-headers.js";
 import { changeMemberTier, setCancelAtPeriodEnd, syncCatalog } from "../services/billing.js";
 import { getMember } from "../services/lookup.js";
+import { newCodes } from "../lib/codes.js";
 import { nextMemberCard } from "../lib/qr.js";
+import { selectAll } from "../lib/select-all.js";
 import { loadSettings, parseRange } from "../services/venue.js";
 import { validate } from "../validate.js";
 
@@ -97,6 +100,8 @@ adminMemberRoutes.post(
         phone: z.string().trim().min(6).max(20).optional(),
         tierId: z.uuid(),
         validUntil: z.iso.datetime({ offset: true }).optional(),
+        // Free time given with the account (D131), the same limit as adjusting a balance.
+        minutes: z.number().int().min(0).max(6000).optional(),
         reason: z.string().trim().min(3).max(300),
       })
       .refine((b) => b.email || b.phone, "An email or phone number is required"),
@@ -106,7 +111,7 @@ adminMemberRoutes.post(
     const deps = c.get("deps");
     const { data, error } = await deps.db.rpc("admin_create_member", {
       p_staff: c.get("operator").id,
-      p_member: { name: b.name, email: b.email ?? null, phone: b.phone ?? null, tierId: b.tierId, validUntil: b.validUntil ?? null, qrTokenHash: null },
+      p_member: { name: b.name, email: b.email ?? null, phone: b.phone ?? null, tierId: b.tierId, validUntil: b.validUntil ?? null, minutes: b.minutes ?? 0, qrTokenHash: null },
       p_reason: b.reason,
     });
     if (error) throw mapDbError(error);
@@ -153,17 +158,28 @@ adminMemberRoutes.post(
 );
 
 // ── Referral codes ───────────────────────────────────────────────────────────
-adminMemberRoutes.get("/referral-codes", validate("query", z.object({ include: z.enum(["active", "all"]).default("all") })), async (c) => {
-  let query = c.get("deps").db.from("referral_codes").select("*, creator:staff!referral_codes_created_by_fkey(display_name)").order("created_at", { ascending: false }).limit(500);
-  if (c.req.valid("query").include === "active") query = query.eq("active", true);
-  const { data, error } = await query;
-  if (error) throw mapDbError(error);
-  const now = c.get("deps").clock.now();
+adminMemberRoutes.get("/referral-codes", validate("query", z.object({ include: z.enum(["active", "all"]).default("all"), kind: z.enum(["referral", "gift_card"]).optional() })), async (c) => {
+  const { db, clock } = c.get("deps");
+  const q = c.req.valid("query");
+  // A batch can be 1000 codes, so every one is read, a page at a time.
+  const data = await selectAll((from, to) => {
+    let query = db
+      .from("referral_codes")
+      .select("*, creator:staff!referral_codes_created_by_fkey(display_name), gift_order:gift_card_orders!referral_codes_gift_order_id_fkey(ref)")
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to);
+    if (q.include === "active") query = query.eq("active", true);
+    if (q.kind) query = query.eq("kind", q.kind);
+    return query;
+  });
+  const now = clock.now();
   return c.json({
     codes: data.map((r) => ({
       ...r,
       creator: (r.creator as { display_name: string } | null)?.display_name ?? null,
-      usable: r.active && (!r.valid_until || new Date(r.valid_until) > now) && r.uses_count < r.max_uses,
+      gift_order: (r.gift_order as { ref: string } | null)?.ref ?? null,
+      usable: r.active && (r.kind !== "gift_card" || r.activated_at !== null) && (!r.valid_until || new Date(r.valid_until) > now) && r.uses_count < r.max_uses,
     })),
   });
 });
@@ -172,6 +188,24 @@ const CodeValue = z.discriminatedUnion("type", [
   z.object({ type: z.literal("percent"), value: z.number().int().min(1).max(10_000) }), // up to 100% (D120)
   z.object({ type: z.literal("fixed"), value: z.number().int().min(1).max(1_000_000) }),
 ]);
+
+/** Most codes one batch can make (D126). */
+const MAX_BATCH = 1000;
+
+type NewCode = TablesInsert<"referral_codes">;
+
+/**
+ * Insert a batch all together or not at all. The codes are picked here so a batch never repeats
+ * itself; one that happens to match an older code makes the insert fail, and a fresh batch is tried.
+ */
+async function insertCodes(c: Context<AppEnv>, count: number, row: NewCode, reason: string | undefined) {
+  for (let attempt = 0; ; attempt++) {
+    const rows = [...newCodes(count)].map((code) => ({ ...row, code }));
+    const { data, error } = await auditHeaders(c.get("deps").db.from("referral_codes").insert(rows), c.get("operator").id, reason).select("*");
+    if (!error) return data;
+    if (error.code !== "23505" || attempt >= 4) throw mapDbError(error);
+  }
+}
 
 adminMemberRoutes.post(
   "/referral-codes",
@@ -182,23 +216,39 @@ adminMemberRoutes.post(
       z.object({
         maxUses: z.number().int().min(1).max(100_000),
         validUntil: z.iso.datetime({ offset: true }).nullable().optional(),
-        count: z.number().int().min(1).max(100).default(1),
+        count: z.number().int().min(1).max(MAX_BATCH).default(1),
         reason: z.string().trim().max(300).optional(),
       }),
     ),
   ),
   async (c) => {
     const b = c.req.valid("json");
-    const rows = Array.from({ length: b.count }, () => ({
-      discount_type: b.type,
-      discount_value: b.value,
-      max_uses: b.maxUses,
-      valid_until: b.validUntil ?? null,
-      created_by: c.get("operator").id,
-    }));
-    const { data, error } = await auditHeaders(c.get("deps").db.from("referral_codes").insert(rows), c.get("operator").id, b.reason).select("*");
+    const codes = await insertCodes(
+      c,
+      b.count,
+      { discount_type: b.type, discount_value: b.value, max_uses: b.maxUses, valid_until: b.validUntil ?? null, created_by: c.get("operator").id },
+      b.reason,
+    );
+    return c.json({ codes }, 201);
+  },
+);
+
+/** Blank gift cards to print (D121): they do nothing until staff post them with an order. */
+adminMemberRoutes.post(
+  "/referral-codes/gift-cards",
+  validate("json", z.object({ productId: z.uuid(), count: z.number().int().min(1).max(MAX_BATCH), reason: z.string().trim().max(300).optional() })),
+  async (c) => {
+    const b = c.req.valid("json");
+    const { data: product, error } = await c.get("deps").db.from("gift_card_products").select("id, minutes").eq("id", b.productId).maybeSingle();
     if (error) throw mapDbError(error);
-    return c.json({ codes: data }, 201);
+    if (!product) throw new ApiError(404, "not_found", "Gift card not found");
+    const codes = await insertCodes(
+      c,
+      b.count,
+      { kind: "gift_card", gift_product_id: product.id, gift_minutes: product.minutes, discount_type: "percent", discount_value: 10_000, max_uses: 1, created_by: c.get("operator").id },
+      b.reason,
+    );
+    return c.json({ codes }, 201);
   },
 );
 

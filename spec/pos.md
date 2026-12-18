@@ -66,7 +66,7 @@ A grid of resource tiles grouped by type. Each tile shows:
    - **Scan member QR** (`rg:m:<token>`), or search a member by phone or email. The POS shows name, tier, status and balance.
      - The **cashier must confirm the member's name** with the customer.
      - If the member is not `active`, the POS shows "Inactive — payment failed" or "Membership ended" and gives no discount or balance.
-   - **Or enter/scan a referral code** (`rg:r:<code>`). This field is hidden once a member is attached, and the member field is hidden once a code is applied. Either can be cleared, which is audited.
+   - **Or enter/scan a referral code or gift card** (`rg:r:<code>`). This field is hidden once a member is attached, and the member field is hidden once a code is applied. Either can be cleared, which is audited.
 2. **Use free play?** Shown if a member has balance: "Use up to N min" (defaults to the maximum usable).
 3. The **engine quotes** the total and the POS shows the full explanation. The quote **freezes the close time** (D47).
    - Payment must be completed within **2 minutes**, otherwise the POS re-quotes.

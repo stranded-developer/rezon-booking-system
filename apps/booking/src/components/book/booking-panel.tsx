@@ -93,7 +93,7 @@ export function BookingPanel({
   /** "No, continue as a guest": kept here so going back to Details doesn't ask again. */
   const [guest, setGuest] = useState(false);
   const [referralInput, setReferralInput] = useState("");
-  const [referral, setReferral] = useState<{ code: string; label: string } | null>(null);
+  const [referral, setReferral] = useState<{ code: string; label: string; giftCard: boolean } | null>(null);
   const [referralError, setReferralError] = useState<string | null>(null);
   const [checkingReferral, setCheckingReferral] = useState(false);
 
@@ -212,7 +212,8 @@ export function BookingPanel({
   }, [slot, availability, durationMinutes]);
 
   // ── Quote ─────────────────────────────────────────────────────────────────
-  const maxFreeMinutes = member ? Math.min(member.balanceMinutes, durationMinutes) : 0;
+  // D124: a gift card pays for the whole session, so a member's own free play isn't spent on it.
+  const maxFreeMinutes = member && !referral?.giftCard ? Math.min(member.balanceMinutes, durationMinutes) : 0;
   /** Free play is spent the way the time is sold: whole sessions (D65, D90). */
   const freeMinuteChoices = useMemo(() => {
     const choices = [0];
@@ -229,7 +230,7 @@ export function BookingPanel({
         : { resourceTypeId: target.type.id, durationMinutes }),
       date,
       startTime,
-      ...(referral && !member ? { referralCode: referral.code } : {}),
+      ...(referral && (!member || referral.giftCard) ? { referralCode: referral.code } : {}),
       ...(freeMinutes > 0 ? { freeMinutes } : {}),
       ...(claimedPromoIds.length > 0 ? { claimedPromoIds } : {}),
       ...(partySize > 1 ? { partySize } : {}),
@@ -260,7 +261,8 @@ export function BookingPanel({
 
   // ── Referral code ─────────────────────────────────────────────────────────
   async function applyReferral() {
-    const code = referralInput.trim().toUpperCase();
+    // A card scanned from its barcode carries a prefix.
+    const code = referralInput.trim().replace(/^rg:r:/i, "").toUpperCase();
     if (!code) return;
     setCheckingReferral(true);
     setReferralError(null);
@@ -268,11 +270,25 @@ export function BookingPanel({
       const r = await request<ReferralCheck>("/public/referral/check", { body: { code } });
       if (!r.valid) {
         setReferral(null);
-        setReferralError(r.reason === "used_up" ? "That code has already been fully used." : "We don't recognise that code.");
+        setReferralError(
+          r.reason === "used_up"
+            ? "That code has already been fully used."
+            : r.reason === "not_activated"
+              ? "That gift card hasn't been activated yet. Please contact us if you've just received it."
+              : r.reason === "expired"
+                ? "That code has expired."
+                : "We don't recognise that code.",
+        );
         return;
       }
-      const label = r.type === "percent" ? `${(r.value ?? 0) / 100}% off` : `${formatCents(r.value ?? 0)} off`;
-      setReferral({ code: r.code ?? code, label });
+      const giftMinutes = r.giftCardMinutes ?? null;
+      if (member && giftMinutes === null) {
+        setReferral(null);
+        setReferralError("A discount code can't be used with a membership. Your member price already applies.");
+        return;
+      }
+      const label = giftMinutes !== null ? `gift card for up to ${formatMinutes(giftMinutes)}` : r.type === "percent" ? `${(r.value ?? 0) / 100}% off` : `${formatCents(r.value ?? 0)} off`;
+      setReferral({ code: r.code ?? code, label, giftCard: giftMinutes !== null });
     } catch (err) {
       setReferralError(errorMessage(err));
     } finally {
@@ -744,7 +760,7 @@ function DetailsStep({
   quote: Quote | null;
   claimedPromoIds: string[];
   onClaimPromo: (id: string, on: boolean) => void;
-  referral: { code: string; label: string } | null;
+  referral: { code: string; label: string; giftCard: boolean } | null;
   referralInput: string;
   referralError: string | null;
   checkingReferral: boolean;
@@ -839,10 +855,10 @@ function DetailsStep({
         <div className="rounded-xl border border-gold/30 bg-gold/10 p-4">
           <p className="display text-gold">
             {/* D82: an experience has a flat member price; the percentage is for time booked by the hour. */}
-            {isExperience ? `${member.tier.name} member price` : `${member.tier.name} member · ${member.tier.discountBp / 100}% off`}
+            {referral?.giftCard ? "Gift card" : member.hoursOnly ? "Your free hours" : isExperience ? `${member.tier.name} member price` : `${member.tier.name} member · ${member.tier.discountBp / 100}% off`}
           </p>
           <p className="mt-1 text-sm text-ink-600">
-            Booking as {accountName}. {isExperience ? "Your member price is already in the price." : "Your discount is already in the price."}
+            Booking as {accountName}. {referral?.giftCard ? "Your gift card pays for this session, so your member price and free play aren't used." : member.hoursOnly ? (member.balanceMinutes > 0 ? "Choose below how much free time to use." : "You have no free time left, so this is the normal price.") : isExperience ? "Your member price is already in the price." : "Your discount is already in the price."}
           </p>
         </div>
       ) : session ? (
@@ -851,7 +867,7 @@ function DetailsStep({
         </Notice>
       ) : null}
 
-      {member && member.balanceMinutes > 0 ? (
+      {member && member.balanceMinutes > 0 && !referral?.giftCard ? (
         <Field
           label="Use your free play?"
           hint={`You have ${formatMinutes(member.balanceMinutes)} saved up. It is used ${config.sessionMinutes} minutes at a time.`}
@@ -906,15 +922,15 @@ function DetailsStep({
         </Field>
       </div>
 
-      {/* A member never sees this: a membership and a code can't be combined (D9). */}
-      <div className={`border-t border-line pt-5 ${member ? "hidden" : ""}`}>
-        <Field label="Referral code (optional)" error={referralError}>
+      {/* A membership and a discount code can't be combined (D9), but a member can be given a gift card (D124). */}
+      <div className="border-t border-line pt-5">
+        <Field label={member ? "Gift card (optional)" : "Referral code or gift card (optional)"} error={referralError}>
           <div className="flex gap-2">
             <Input
               value={referralInput}
               onChange={(e) => onReferralInput(e.target.value)}
               placeholder="ABC234"
-              aria-label="Referral code"
+              aria-label={member ? "Gift card" : "Referral code or gift card"}
               disabled={referral !== null}
               className="uppercase"
             />

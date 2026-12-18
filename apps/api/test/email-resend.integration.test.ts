@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createEmailSender, createResendEmail, type EmailMessage } from "../src/services/email.js";
+import { createEmailSender, createResendEmail, EMAIL_RETRY_WINDOW_MS, MAX_EMAIL_ATTEMPTS, type EmailMessage } from "../src/services/email.js";
 import { loadEnv } from "../src/env.js";
 import { cleanupTestData, testContext, type TestContext } from "./helpers.js";
 
@@ -122,6 +122,125 @@ describe("sending through Resend", () => {
 
     expect(await email.send(msg)).toEqual({ sent: false, duplicate: false });
     expect(await logRow(msg.entityId)).toMatchObject({ status: "failed" });
+  });
+});
+
+const rows = async (entityId: string) =>
+  (await ctx.db.from("email_log").select("id, status, attempts, next_attempt_at, subject, body, attachments, error, provider_id, created_at").eq("entity_id", entityId).order("created_at")).data!;
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+/** What this test's own emails asked Resend for (the retry pass may also pick up others' rows). */
+const callsFor = (stub: ReturnType<typeof stubResend>, ids: string[]) => stub.calls.filter((c) => ids.some((id) => c.headers["Idempotency-Key"] === `email-log/${id}`));
+
+describe("trying failed emails again", () => {
+  it("keeps the message only while it waits, and gives Resend the row as its idempotency key", async () => {
+    const stub = stubResend();
+    const email = createResendEmail(ctx.db, "from@raceground.test", "re_test_key", stub.fetchImpl);
+    const msg = message();
+    await email.send(msg);
+    const [row] = await rows(msg.entityId);
+    expect(stub.calls[0]!.headers["Idempotency-Key"]).toBe(`email-log/${row!.id}`);
+    // A sent email's text (which can hold a private link) is not kept.
+    expect(row).toMatchObject({ status: "sent", attempts: 1, subject: null, body: null, attachments: null, next_attempt_at: null });
+  });
+
+  it("schedules a failed email, then resends the same message under the same key once it is due", async () => {
+    const failing = stubResend({ status: 500, body: { message: "Resend is down" } });
+    const email = createResendEmail(ctx.db, "from@raceground.test", "re_test_key", failing.fetchImpl);
+    const ics = "BEGIN:VCALENDAR\r\nEND:VCALENDAR";
+    const msg = message({ attachments: [{ filename: "raceground-ABC234.ics", contentType: "text/calendar; charset=utf-8", content: ics }] });
+    expect(await email.send(msg)).toEqual({ sent: false, duplicate: false });
+    const [failed] = await rows(msg.entityId);
+    expect(failed).toMatchObject({ status: "failed", attempts: 1, error: "Resend is down", subject: msg.subject, body: msg.text });
+    const wait = Date.parse(failed!.next_attempt_at!) - Date.now();
+    expect(wait).toBeGreaterThan(4 * 60_000);
+    expect(wait).toBeLessThanOrEqual(5 * 60_000);
+
+    // Not due yet: left alone.
+    const working = stubResend();
+    const retrier = createResendEmail(ctx.db, "from@raceground.test", "re_test_key", working.fetchImpl);
+    await retrier.retryDue();
+    expect(callsFor(working, [failed!.id])).toHaveLength(0);
+
+    // Due: sent again, the very same message, with the same key as the first try.
+    await ctx.db.from("email_log").update({ next_attempt_at: ago(1000) }).eq("id", failed!.id);
+    const result = await retrier.retryDue();
+    expect(result.sent).toBeGreaterThanOrEqual(1);
+    const [call] = callsFor(working, [failed!.id]);
+    expect(call!.body).toMatchObject({ to: [msg.to], subject: msg.subject, text: msg.text });
+    expect(Buffer.from(call!.body.attachments[0].content, "base64").toString("utf8")).toBe(ics);
+    expect(call!.headers["Idempotency-Key"]).toBe(failing.calls[0]!.headers["Idempotency-Key"]);
+    expect((await rows(msg.entityId))[0]).toMatchObject({ status: "sent", attempts: 2, error: null, body: null, next_attempt_at: null });
+
+    // Running it again sends nothing more.
+    await retrier.retryDue();
+    expect(callsFor(working, [failed!.id])).toHaveLength(1);
+  });
+
+  it("finishes an email left 'queued' by a send that never completed, but not one still being sent", async () => {
+    const stuck = message();
+    const fresh = message();
+    const base = { to_address: stuck.to, template: stuck.template, entity: stuck.entity, status: "queued", subject: stuck.subject, body: stuck.text };
+    const { data: inserted } = await ctx.db
+      .from("email_log")
+      .insert([
+        { ...base, entity_id: stuck.entityId, created_at: ago(3_600_000), updated_at: ago(15 * 60_000) },
+        { ...base, entity_id: fresh.entityId, created_at: ago(60_000), updated_at: ago(60_000) },
+      ])
+      .select("id, entity_id");
+    const id = (entityId: string) => inserted!.find((r) => r.entity_id === entityId)!.id;
+
+    const stub = stubResend();
+    await createResendEmail(ctx.db, "from@raceground.test", "re_test_key", stub.fetchImpl).retryDue();
+    expect(callsFor(stub, [id(stuck.entityId)])).toHaveLength(1);
+    expect(callsFor(stub, [id(fresh.entityId)])).toHaveLength(0);
+    expect((await rows(stuck.entityId))[0]).toMatchObject({ status: "sent", attempts: 2 });
+    expect((await rows(fresh.entityId))[0]).toMatchObject({ status: "queued", attempts: 1 });
+  });
+
+  it("does not resend a failed email that has gone out since from a fresh send", async () => {
+    const msg = message();
+    await createResendEmail(ctx.db, "from@raceground.test", "re_test_key", stubResend({ status: 500 }).fetchImpl).send(msg);
+    // The code that sends it tried again (say Stripe resent its event), and this time it went out.
+    await createResendEmail(ctx.db, "from@raceground.test", "re_test_key", stubResend().fetchImpl).send(msg);
+    const [first] = await rows(msg.entityId);
+    await ctx.db.from("email_log").update({ next_attempt_at: ago(1000) }).eq("id", first!.id);
+
+    const stub = stubResend();
+    const result = await createResendEmail(ctx.db, "from@raceground.test", "re_test_key", stub.fetchImpl).retryDue();
+    expect(result.superseded).toBeGreaterThanOrEqual(1);
+    expect(callsFor(stub, [first!.id])).toHaveLength(0);
+    expect((await rows(msg.entityId)).map((r) => r.status)).toEqual(["failed", "sent"]);
+    expect((await rows(msg.entityId))[0]).toMatchObject({ body: null, next_attempt_at: null });
+  });
+
+  it(`gives up after ${MAX_EMAIL_ATTEMPTS} tries, and clears what it kept`, async () => {
+    const msg = message();
+    const failing = stubResend({ status: 500, body: { message: "Still down" } });
+    const email = createResendEmail(ctx.db, "from@raceground.test", "re_test_key", failing.fetchImpl);
+    await email.send(msg);
+    const [row] = await rows(msg.entityId);
+    for (let attempt = 2; attempt <= MAX_EMAIL_ATTEMPTS; attempt += 1) {
+      await ctx.db.from("email_log").update({ next_attempt_at: ago(1000) }).eq("id", row!.id);
+      await email.retryDue();
+      expect((await rows(msg.entityId))[0]!.attempts).toBe(attempt);
+    }
+    expect(callsFor(failing, [row!.id])).toHaveLength(MAX_EMAIL_ATTEMPTS);
+    expect((await rows(msg.entityId))[0]).toMatchObject({ status: "failed", attempts: MAX_EMAIL_ATTEMPTS, next_attempt_at: null, subject: null, body: null });
+  });
+
+  it("never retries past Resend's idempotency window, so an email can't arrive twice", async () => {
+    const msg = message();
+    const { data: row } = await ctx.db
+      .from("email_log")
+      .insert({ to_address: msg.to, template: msg.template, entity: msg.entity, entity_id: msg.entityId, status: "failed", subject: msg.subject, body: msg.text, created_at: ago(EMAIL_RETRY_WINDOW_MS + 60_000), next_attempt_at: ago(1000) })
+      .select("id")
+      .single();
+
+    const stub = stubResend();
+    const result = await createResendEmail(ctx.db, "from@raceground.test", "re_test_key", stub.fetchImpl).retryDue();
+    expect(result.givenUp).toBeGreaterThanOrEqual(1);
+    expect(callsFor(stub, [row!.id])).toHaveLength(0);
+    expect((await rows(msg.entityId))[0]).toMatchObject({ status: "failed", next_attempt_at: null, body: null, subject: null });
   });
 });
 

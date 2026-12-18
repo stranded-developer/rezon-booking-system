@@ -456,7 +456,7 @@ describe("a group on the simulators (D106)", () => {
       expect(ctx.email.outbox.filter((m) => m.template === "booking_confirmed" && m.text.includes(`Zara ${run}`))).toHaveLength(1);
 
       // The back office lists both simulators: the lead says it's a group, the other names the lead.
-      const deps = { env: ctx.env, db: ctx.db, clock: ctx.clock, stripe: ctx.stripe, email: ctx.email } as AppDeps;
+      const deps = { env: ctx.env, db: ctx.db, clock: ctx.clock, stripe: ctx.stripe, email: ctx.email, postage: ctx.postage } as AppDeps;
       const listed = await bookingsForDay(deps, SAT, `Zara ${run}`);
       expect(listed.map((b) => [b.ref === r.json.ref, b.partySize, b.groupLeadRef]).sort()).toEqual([
         [false, 1, r.json.ref],

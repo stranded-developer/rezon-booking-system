@@ -18,9 +18,13 @@ let eventTitle: string;
 let freeName: string;
 let paidName: string;
 let soloName: string;
+let soonName: string;
+let pastName: string;
 
 let eventId: string;
 const tournamentIds: string[] = [];
+/** Made and deleted whole: nobody takes a spot in these. */
+const extraIds: string[] = [];
 
 test.beforeAll(async () => {
   db = localSupabase();
@@ -29,6 +33,8 @@ test.beforeAll(async () => {
   freeName = `E2E Free Cup ${run}`;
   paidName = `E2E Paid Cup ${run}`;
   soloName = `E2E One Spot ${run}`;
+  soonName = `E2E Coming Soon ${run}`;
+  pastName = `E2E Last Cup ${run}`;
 
   const { data: event, error } = await db
     .from("site_events")
@@ -58,12 +64,32 @@ test.beforeAll(async () => {
     .select("id");
   if (tError) throw tError;
   tournamentIds.push(...tournaments.map((t) => t.id as string));
+
+  const { data: more, error: mError } = await db
+    .from("tournaments")
+    .insert([
+      { name: soonName, kind: "event", label: "Race night", tagline: "Good racing.", spots: 8, sign_up: "interest", starts_at: null, entry_fee_cents: null, published: true },
+      // Ended an hour ago, so it is the latest on the winners list.
+      { name: pastName, starts_at: new Date(Date.now() - 3_600_000).toISOString(), spots: 8, entry_fee_cents: 0, sign_up: "open", published: true, kind: "tournament", label: null, tagline: null },
+    ])
+    .select("id, name");
+  if (mError) throw mError;
+  extraIds.push(...more.map((t) => t.id as string));
+  const past = more.find((t) => t.name === pastName)!.id as string;
+  const { error: wError } = await db.from("tournament_results").insert([
+    { tournament_id: past, place: 1, first_name: "Sam", prize: "$2,000" },
+    { tournament_id: past, place: 2, first_name: "Ali", prize: null },
+    { tournament_id: past, place: 3, first_name: "Bo", prize: null },
+    { tournament_id: past, place: 4, first_name: "Dee", prize: null },
+  ]);
+  if (wError) throw wError;
 });
 
 test.afterAll(async () => {
   await db.from("site_events").update({ active: false }).eq("id", eventId);
   await db.from("tournament_entries").update({ status: "expired" }).in("tournament_id", tournamentIds).eq("status", "held");
   await db.from("tournaments").update({ published: false }).in("id", tournamentIds);
+  await db.from("tournaments").delete().in("id", extraIds);
 });
 
 test("an event shows as a pop-up and a banner, and stays shut once closed", async ({ page }) => {
@@ -100,6 +126,13 @@ test("an event shows as a pop-up and a banner, and stays shut once closed", asyn
   await expect(page.getByText(eventTitle)).toBeHidden();
 });
 
+/** From the list to the event's own page, as a visitor would. */
+async function openEvent(page: Page, name: string) {
+  await page.goto("/tournaments");
+  await page.getByRole("article").filter({ hasText: name }).getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible({ timeout: 20_000 });
+}
+
 test("a guest signs up for a free tournament and gets an entry code", async ({ page }) => {
   await page.goto("/tournaments");
 
@@ -111,15 +144,18 @@ test("a guest signs up for a free tournament and gets an entry code", async ({ p
   const free = page.getByRole("article").filter({ hasText: freeName });
   await expect(free).toContainText("8 spots left");
   await expect(free).toContainText("Free");
+  await expect(page.getByRole("article").filter({ hasText: paidName })).toContainText("$25.00");
   await shot(page, "web-11-tournaments");
 
-  await free.getByRole("button", { name: "Sign up" }).click();
-  await free.getByRole("textbox", { name: "Name", exact: true }).fill(`E2E Entrant ${run}`);
-  await free.getByRole("textbox", { name: /^Email/ }).fill(`e2e-entrant-${run}@raceground.test`);
+  await openEvent(page, freeName);
+  await expect(page.getByText("Alexandria, Sydney")).toBeVisible();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(`E2E Entrant ${run}`);
+  await page.getByRole("textbox", { name: /^Email/ }).fill(`e2e-entrant-${run}@raceground.test`);
+  await shot(page, "web-11b-tournament");
 
-  const confirm = free.getByRole("button", { name: "Confirm my spot" });
+  const confirm = page.getByRole("button", { name: "Confirm my spot" });
   await expect(confirm).toBeDisabled(); // the terms have to be accepted first
-  await free.getByRole("checkbox").check();
+  await page.getByRole("checkbox").check();
   await expect(confirm).toBeEnabled();
   await confirm.click();
 
@@ -132,45 +168,70 @@ test("a guest signs up for a free tournament and gets an entry code", async ({ p
 
   // The spot is gone from the count.
   await page.goto("/tournaments");
-  await expect(page.getByRole("heading", { name: freeName })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("article").filter({ hasText: freeName })).toContainText("7 spots left");
+  await expect(page.getByRole("article").filter({ hasText: freeName })).toContainText("7 spots left", { timeout: 20_000 });
 });
 
 test("a tournament with one spot fills up and says so", async ({ page }) => {
-  await page.goto("/tournaments");
-  await expect(page.getByRole("heading", { name: soloName })).toBeVisible({ timeout: 20_000 });
-  const solo = page.getByRole("article").filter({ hasText: soloName });
-  await expect(solo).toContainText("1 spot left");
-
-  await solo.getByRole("button", { name: "Sign up" }).click();
-  await solo.getByRole("textbox", { name: "Name", exact: true }).fill(`E2E Only ${run}`);
-  await solo.getByRole("textbox", { name: /^Email/ }).fill(`e2e-only-${run}@raceground.test`);
-  await solo.getByRole("checkbox").check();
-  await solo.getByRole("button", { name: "Confirm my spot" }).click();
+  await openEvent(page, soloName);
+  await expect(page.getByText("1 spot left")).toBeVisible();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill(`E2E Only ${run}`);
+  await page.getByRole("textbox", { name: /^Email/ }).fill(`e2e-only-${run}@raceground.test`);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Confirm my spot" }).click();
   await page.waitForURL(/\/tournaments\/[A-Z0-9]{6}\?token=/);
 
+  await openEvent(page, soloName);
+  await expect(page.getByText("This one is full.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm my spot" })).toBeHidden();
+});
+
+test("with details to come, people register their interest (D127)", async ({ page }) => {
+  await openEvent(page, soonName);
+  await expect(page.getByText("To be announced")).toHaveCount(3); // date, race format and entry fee
+  await page.getByLabel("Full name").fill("Ines");
+  await page.getByLabel("Email address").fill(`e2e-ines-${run}@raceground.test`);
+  await shot(page, "web-18-register-interest");
+  await page.getByRole("button", { name: "Register interest" }).click();
+  await expect(page.getByText("Thanks, Ines.", { exact: false })).toBeVisible();
+  const { data } = await db.from("tournament_interest").select("name, email").eq("email", `e2e-ines-${run}@raceground.test`);
+  expect(data).toHaveLength(1);
+});
+
+test("winners show on the events page, the full list and their tournament (D128)", async ({ page }) => {
   await page.goto("/tournaments");
-  await expect(page.getByRole("heading", { name: soloName })).toBeVisible({ timeout: 20_000 });
-  const full = page.getByRole("article").filter({ hasText: soloName });
-  await expect(full).toContainText("Full");
-  await expect(full.getByRole("button", { name: "Sign up" })).toBeHidden();
+  const latest = page.getByRole("region", { name: "Winners" });
+  await expect(latest.getByRole("listitem")).toHaveCount(3);
+  await expect(latest).toContainText("$2,000");
+  await shot(page, "web-19-events-winners");
+  await latest.getByRole("link", { name: "Full winners list" }).click();
+
+  const mine = page.getByRole("region", { name: pastName });
+  await expect(mine).toContainText(/1st\s*Sam/i);
+  await expect(mine).toContainText(/4th\s*Dee/i);
+  await shot(page, "web-20-winners");
+  await mine.getByRole("link", { name: pastName }).click();
+  await expect(page.getByRole("heading", { name: "That's a wrap" })).toBeVisible();
+  await expect(page.getByText("Sam", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm my spot" })).toHaveCount(0);
+});
+
+test("a wrong address says so", async ({ page }) => {
+  await page.goto("/tournaments/no-such-event");
+  await expect(page.getByText("We couldn't find that event.", { exact: false })).toBeVisible();
 });
 
 test("with nothing on, the page says there is no tournament", async ({ page }) => {
-  await db.from("tournaments").update({ published: false }).in("id", tournamentIds);
-  // Anything the venue itself has published would also show, so this only runs when there is none.
-  const { count } = await db
-    .from("tournaments")
-    .select("id", { count: "exact", head: true })
-    .eq("published", true)
-    .gt("starts_at", new Date().toISOString());
-
-  await page.goto("/tournaments");
-  if ((count ?? 0) === 0) {
+  // The launch events and anything the venue has published are put back afterwards.
+  const { data: live } = await db.from("tournaments").select("id").eq("published", true);
+  const ids = live!.map((t) => t.id as string);
+  await db.from("tournaments").update({ published: false }).in("id", ids);
+  try {
+    await page.goto("/tournaments");
     await expect(page.getByRole("heading", { name: "No tournament available" })).toBeVisible();
     await shot(page, "web-13-no-tournament");
-  } else {
-    await expect(page.getByRole("heading", { name: "No tournament available" })).toBeHidden();
+    await page.goto("/");
+    await expect(page.getByRole("region", { name: "Events and tournaments" })).toHaveCount(0);
+  } finally {
+    await db.from("tournaments").update({ published: true }).in("id", ids);
   }
-  await db.from("tournaments").update({ published: true }).in("id", tournamentIds.slice(0, 3));
 });

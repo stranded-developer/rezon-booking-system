@@ -8,7 +8,8 @@ import { ButtonLink, Wordmark } from "@/components/ui";
 
 const LINKS = [
   { href: "/book", label: "Book" },
-  { href: "/tournaments", label: "Tournaments" },
+  { href: "/tournaments", label: "Events / Tournaments" },
+  { href: "/gift-cards", label: "Gift cards" },
   { href: "/membership", label: "Membership" },
   { href: "/contact", label: "Contact" },
   { href: "/clothing", label: "Clothing" },

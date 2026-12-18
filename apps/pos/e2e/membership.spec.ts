@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import Stripe from "stripe";
 import { loadFixture, localSupabase, tierValues } from "./fixture";
+import { payWithTestCard } from "./stripe";
 
 const enabled = process.env.E2E_STRIPE === "1";
 
@@ -58,15 +59,10 @@ test("sell a membership at the counter: Stripe sync, QR checkout paid by card, a
     // The customer's phone: Stripe Checkout, test Visa.
     const phone = await context.newPage();
     await phone.goto(checkoutUrl);
-    await phone.locator("#cardNumber").fill("4242424242424242");
-    await phone.locator("#cardExpiry").fill("12 / 34");
-    await phone.locator("#cardCvc").fill("123");
-    await phone.locator("#billingName").fill(name);
-    await phone.locator("#billingCountry").selectOption("AU");
     await expect(phone.locator("body")).toContainText((silver.monthlyPriceCents / 100).toFixed(2));
     await expect(phone.locator("body")).not.toContainText("IDR");
     await phone.screenshot({ path: "test-results/screens/membership-02-stripe-checkout.png", fullPage: true });
-    await phone.getByTestId("hosted-payment-submit-button").click();
+    await payWithTestCard(phone, name);
     await phone.waitForURL(/\/checkout\/complete/, { timeout: 90_000 });
     await expect(phone.getByRole("heading", { name: "You're in!" })).toBeVisible();
 

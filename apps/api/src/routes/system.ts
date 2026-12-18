@@ -56,6 +56,13 @@ systemRoutes.on(["GET", "POST"], "/cron/reminders", async (c) => {
   return c.json(await sendDayBeforeReminders(deps));
 });
 
+/** Emails that failed or were left half-sent, tried again. Also runs after the daily reminders. */
+systemRoutes.on(["GET", "POST"], "/cron/emails", async (c) => {
+  const deps = c.get("deps");
+  requireCron(deps.env.CRON_SECRET, c.req.header("Authorization"));
+  return c.json(await deps.email.retryDue());
+});
+
 systemRoutes.on(["GET", "POST"], "/cron/holds", async (c) => {
   const deps = c.get("deps");
   requireCron(deps.env.CRON_SECRET, c.req.header("Authorization"));

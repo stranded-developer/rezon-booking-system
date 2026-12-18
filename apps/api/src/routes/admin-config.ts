@@ -18,7 +18,6 @@ import { auditHeaders } from "../lib/audit-headers.js";
 import { selectAll } from "../lib/select-all.js";
 import { migrateTierSubscriptions } from "../services/billing.js";
 import { wallTime } from "../services/venue.js";
-import { takenSpots } from "../services/tournaments.js";
 import { addTile, clearTileImage, listTiles, removeTile, setTileImage, TILE_SECTIONS, updateTile } from "../services/site-tiles.js";
 import { addPhoto, listPhotos, MAX_PHOTO_BYTES, MAX_PHOTOS, removePhoto, reorderPhotos, updatePhotoCaption } from "../services/venue-photos.js";
 import { validate } from "../validate.js";
@@ -83,6 +82,9 @@ const SettingsBody = z
     arriveEarlyMinutes: z.number().int().min(0).max(120).optional(),
     walkinLastOpenMinutes: z.number().int().min(0).max(240).optional(),
     cashVarianceThresholdCents: Cents.optional(),
+    // D123: where gift cards are posted from, and the postage charged when Australia Post doesn't answer.
+    giftSenderPostcode: z.string().trim().regex(/^\d{4}$/, "Enter a 4-digit postcode").optional(),
+    giftFallbackShippingCents: Cents.max(10_000, "Postage can be at most $100").optional(),
     balanceForfeitDays: z.number().int().min(0).max(365).optional(),
     // Booking site home page (D58). Empty text clears a field.
     address: OptionalText(300),
@@ -133,6 +135,8 @@ adminConfigRoutes.patch("/settings", validate("json", SettingsBody), async (c) =
     ...(b.arriveEarlyMinutes !== undefined ? { arrive_early_minutes: b.arriveEarlyMinutes } : {}),
     ...(b.walkinLastOpenMinutes !== undefined ? { walkin_last_open_minutes: b.walkinLastOpenMinutes } : {}),
     ...(b.cashVarianceThresholdCents !== undefined ? { cash_variance_threshold_cents: b.cashVarianceThresholdCents } : {}),
+    ...(b.giftSenderPostcode !== undefined ? { gift_sender_postcode: b.giftSenderPostcode } : {}),
+    ...(b.giftFallbackShippingCents !== undefined ? { gift_fallback_shipping_cents: b.giftFallbackShippingCents } : {}),
     ...(b.balanceForfeitDays !== undefined ? { balance_forfeit_days: b.balanceForfeitDays } : {}),
     ...(b.address !== undefined ? { address: b.address } : {}),
     ...(b.phone !== undefined ? { phone: b.phone } : {}),
@@ -630,7 +634,7 @@ adminConfigRoutes.delete("/happy-hours/:id", validate("param", Id), validate("qu
 adminConfigRoutes.get("/tiers", async (c) => {
   const { db } = c.get("deps");
   const [tiers, members] = await Promise.all([
-    db.from("membership_tiers").select("*").order("sort"),
+    db.from("membership_tiers").select("*").eq("hours_only", false).order("sort"),
     db.from("members").select("tier_id, status").in("status", ["active", "cancelling", "past_due"]),
   ]);
   if (tiers.error) throw mapDbError(tiers.error);
@@ -660,7 +664,7 @@ adminConfigRoutes.patch(
     const { id } = c.req.valid("param");
     const { reason, ...b } = c.req.valid("json");
     const { db } = c.get("deps");
-    const { data: current, error: readError } = await db.from("membership_tiers").select("*").eq("id", id).maybeSingle();
+    const { data: current, error: readError } = await db.from("membership_tiers").select("*").eq("id", id).eq("hours_only", false).maybeSingle();
     if (readError) throw mapDbError(readError);
     if (!current) throw new ApiError(404, "not_found", "Tier not found");
     const next = {
@@ -962,98 +966,6 @@ adminConfigRoutes.delete("/experience-promos/:id", validate("param", Id), valida
   if (data.length === 0) throw new ApiError(404, "not_found", "Promotional price not found");
   return c.json({ deleted: true });
 });
-
-// ── Tournaments (D68) ───────────────────────────────────────────────────────
-
-adminConfigRoutes.get("/tournaments", async (c) => {
-  const { db, clock } = c.get("deps");
-  const data = await selectAll((from, to) =>
-    db.from("tournaments").select("*").order("starts_at", { ascending: false }).order("id").range(from, to),
-  );
-  const taken = await takenSpots(db, data.map((t) => t.id), clock.now());
-  return c.json({ tournaments: data.map((t) => ({ ...t, entries: taken.get(t.id) ?? 0, spots_left: Math.max(0, t.spots - (taken.get(t.id) ?? 0)) })) });
-});
-
-adminConfigRoutes.get("/tournaments/:id/entries", validate("param", Id), async (c) => {
-  const { data, error } = await c
-    .get("deps")
-    .db.from("tournament_entries")
-    .select("id, ref, status, free_entry, total_cents, created_at, customers!inner(name, email, phone)")
-    .eq("tournament_id", c.req.valid("param").id)
-    .order("created_at");
-  if (error) throw mapDbError(error);
-  return c.json({ entries: data });
-});
-
-const TournamentBody = z.object({
-  name: z.string().trim().min(1).max(80),
-  blurb: OptionalText(300),
-  startsAt: z.string().datetime({ offset: true }),
-  spots: z.number().int().min(1).max(500),
-  entryFeeCents: Cents,
-  published: z.boolean().optional(),
-  sort: z.number().int().min(0).max(1000).optional(),
-  reason: Reason,
-});
-
-adminConfigRoutes.post("/tournaments", validate("json", TournamentBody), async (c) => {
-  const b = c.req.valid("json");
-  const { data, error } = await auditHeaders(
-    c.get("deps").db.from("tournaments").insert({
-      name: b.name,
-      blurb: b.blurb ?? null,
-      starts_at: b.startsAt,
-      spots: b.spots,
-      entry_fee_cents: b.entryFeeCents,
-      published: b.published ?? false,
-      sort: b.sort ?? 100,
-    }),
-    c.get("operator").id,
-    b.reason,
-  )
-    .select("*")
-    .single();
-  if (error) throw mapDbError(error);
-  return c.json({ tournament: data }, 201);
-});
-
-adminConfigRoutes.patch(
-  "/tournaments/:id",
-  validate("param", Id),
-  validate("json", TournamentBody.partial().extend({ reason: Reason })),
-  async (c) => {
-    const { id } = c.req.valid("param");
-    const { reason, ...b } = c.req.valid("json");
-    const { db } = c.get("deps");
-
-    // Never leave people holding a spot that no longer exists.
-    if (b.spots !== undefined) {
-      const { count, error: countError } = await db
-        .from("tournament_entries")
-        .select("id", { count: "exact", head: true })
-        .eq("tournament_id", id)
-        .in("status", ["held", "confirmed"]);
-      if (countError) throw mapDbError(countError);
-      if ((count ?? 0) > b.spots) {
-        throw new ApiError(409, "spots_below_entries", `${count} people are already signed up, so there must be at least ${count} spots`);
-      }
-    }
-
-    const patch = {
-      ...(b.name !== undefined ? { name: b.name } : {}),
-      ...(b.blurb !== undefined ? { blurb: b.blurb } : {}),
-      ...(b.startsAt !== undefined ? { starts_at: b.startsAt } : {}),
-      ...(b.spots !== undefined ? { spots: b.spots } : {}),
-      ...(b.entryFeeCents !== undefined ? { entry_fee_cents: b.entryFeeCents } : {}),
-      ...(b.published !== undefined ? { published: b.published } : {}),
-      ...(b.sort !== undefined ? { sort: b.sort } : {}),
-    };
-    if (Object.keys(patch).length === 0) throw new ApiError(422, "validation_failed", "Nothing to change");
-    const { data, error } = await auditHeaders(db.from("tournaments").update(patch).eq("id", id), c.get("operator").id, reason).select("*").single();
-    if (error) throw mapDbError(error);
-    return c.json({ tournament: data });
-  },
-);
 
 // ── Site events: the pop-up and the banner (D69) ─────────────────────────────
 

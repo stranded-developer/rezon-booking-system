@@ -55,7 +55,8 @@ export function MembershipView() {
 
   if (!config) return error ? <Notice tone="error">{error}</Notice> : <Spinner label="Loading memberships…" />;
 
-  const member = account?.member ?? null;
+  // Someone with free hours only (D131) can still join, and keeps the hours.
+  const member = account?.member?.hoursOnly ? null : (account?.member ?? null);
   const tiers = config.tiers;
   const cheapest = tiers.reduce<number | null>((min, t) => (min === null || t.monthlyPriceCents < min ? t.monthlyPriceCents : min), null);
 

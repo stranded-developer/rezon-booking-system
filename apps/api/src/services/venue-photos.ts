@@ -25,6 +25,28 @@ export function detectImageType(bytes: Uint8Array) {
 
 export const photoUrl = (db: Db, path: string) => db.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
 
+/** Checks and saves an uploaded image under `folder/`, and gives back its path in the bucket. */
+export async function storeImage(db: Db, folder: string, file: File): Promise<string> {
+  if (file.size === 0) throw new ApiError(422, "validation_failed", "The file is empty");
+  if (file.size > MAX_PHOTO_BYTES) throw new ApiError(422, "validation_failed", "Images can be at most 5 MB");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const type = detectImageType(bytes);
+  if (!type) throw new ApiError(422, "validation_failed", "Upload a JPEG, PNG or WebP image");
+  const path = `${folder}/${randomUUID()}.${type.ext}`;
+  const { error } = await db.storage.from(PHOTO_BUCKET).upload(path, bytes, { contentType: type.contentType, upsert: false, cacheControl: "31536000" });
+  if (error) {
+    console.error("Image upload failed", error);
+    throw new ApiError(502, "storage_failed", "The image couldn't be saved. Please try again.");
+  }
+  return path;
+}
+
+/** A file left behind by a failure is harmless; a row pointing at a missing file is not. */
+export async function removeImage(db: Db, path: string) {
+  const { error } = await db.storage.from(PHOTO_BUCKET).remove([path]);
+  if (error) console.error("Image file not removed", path, error);
+}
+
 export async function listPhotos(db: Db) {
   const { data, error } = await db.from("venue_photos").select("id, storage_path, caption, sort").order("sort").order("created_at");
   if (error) throw mapDbError(error);

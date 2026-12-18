@@ -438,10 +438,20 @@ describe("input validation", () => {
     expect(() => priceSession(input)).toThrow(PricingError);
   });
 
-  it("accepts a 0% member tier", () => {
+  it("an hours-only member pays the normal price, with no discount line, and free minutes still work (D131)", () => {
+    const hours = { tierName: "Hours only", discountBp: 0 };
+    const guest = priceSession(base({ ...ok }));
+    const r = priceSession(base({ ...ok, member: hours }));
+    expect(r.totalCents).toBe(guest.totalCents);
+    expect(r.discount).toBeNull();
+    expect(r.explanation).toEqual(guest.explanation);
+    expect(priceSession(base({ ...ok, member: hours, freeMinutes: 600 })).totalCents).toBe(0);
+  });
+
+  it("accepts a 0% member tier, and puts no discount on the receipt (D131)", () => {
     const r = priceSession(base({ ...ok, member: { tierName: "Free", discountBp: 0 } }));
     expect(r.totalCents).toBe(30_00);
-    expect(r.discount?.amountCents).toBe(0);
+    expect(r.discount).toBeNull();
   });
 });
 

@@ -179,6 +179,7 @@ membership_tiers
   max_balance_minutes  int check ≥ 0
   perks                text[]            -- listed on the site, not enforced (D67)
   monthly_free_tournaments int check ≥ 0 -- Diamond 1, the others 0 (D68, D84)
+  hours_only           bool               -- the one hidden "Hours only" tier; everything else on it must be 0 (D131)
   stripe_product_id    text
   stripe_price_id      text               -- current price; old prices kept in tier_prices
   sort, active
@@ -222,6 +223,8 @@ referral_codes
   uses_count      int default 0, check (uses_count <= max_uses)
   valid_until     timestamptz null
   active, created_by → staff
+  kind            text check in ('referral','gift_card')      -- D121
+  gift_product_id, gift_minutes, gift_order_id, activated_at   -- gift cards only; blank until posted
 
 referral_redemptions
   code_id → referral_codes
@@ -229,6 +232,27 @@ referral_redemptions
   check (num_nonnulls(booking_id, session_id) = 1)
   discount_cents int
 ```
+
+### Gift cards (D121–D125)
+
+```
+gift_card_products
+  resource_type_id, name, minutes, price_cents, active, sort
+  follow_session_price boolean      -- true: the website's price for that length; false: price_cents (D122)
+
+gift_card_orders
+  ref, status      'held' | 'paid' | 'posted' | 'cancelled' | 'expired'
+  buyer name/email/phone, recipient name and address
+  items_cents, shipping_cents, shipping_source ('auspost'|'fallback'), total_cents, gst_cents
+  token_hash, Stripe ids, tracking_number, posted_at/by, cancelled_at/by/reason
+
+gift_card_order_items   order_id, product_id, name, minutes, quantity, unit_price_cents   -- append only
+venue_settings          + gift_sender_postcode, gift_fallback_shipping_cents (D123)
+```
+
+- A gift card is a `referral_codes` row: 100% off, one use, inactive until `gift_order_post` packs it into a paid order; then valid for 3 years.
+- Triggers on `bookings` and `sessions` allow a card only on its resource type, for one person, up to its minutes, and give it back when the booking is cancelled or the session voided.
+- `gift_order_create / attach_checkout / confirm / release / post / set_tracking / cancel` are service role only. A payment that arrives after the checkout expired still makes the order.
 
 ## Bookings and sessions
 
@@ -316,6 +340,13 @@ tournament_entries
 
 **Spots left** counts confirmed entries *and* holds that have not expired, the same way a referral code counts live holds. A cancelled entry frees its spot and lets that person sign up again.
 
+**Events and details to come (D127).** `tournaments` also has `kind` ('tournament' | 'event'), `slug` (made from the name once, never changes), `label`, `tagline`, `image_path`, `location`, `race_format`, `about`, `format_detail`, `rules`, `featured` and `sign_up` ('open' | 'interest'). A null `starts_at` or `entry_fee_cents` means "to be announced", allowed only with `sign_up = 'interest'`; no entry can be made then.
+
+```
+tournament_interest   tournament_id, name, email   UNIQUE (tournament_id, email)   -- reserves nothing
+tournament_results    tournament_id, place, first_name (no spaces), prize, photo_path   UNIQUE (tournament_id, place)   -- D128
+```
+
 ### Site events (D69)
 
 ```
@@ -383,13 +414,13 @@ price_overrides
 | `pos_open_package_pay_at_end(staff, p)` | D116: the package checks of `pos_open_package` (sold at the counter, kind of table, closing time, bookings), then opens the walk-in with its end and `package_pay_at_end`. No money. API only. |
 | `pos_close_session(session, staff, payload)` | A package paid at the end (D116) is charged like open time (free play also whole sessions, at most the package). A package paid up front closes with nothing more to pay (its total is what was paid when it opened). Otherwise one transaction: re-checks session/member/referral (row locks), increments referral use, tender rules, closes session, completes booking, ledger use, payment, cash movement, redemption, override, audit. |
 | `pos_void_session` | Open walk-in: void. Open package: refunded like a closed session. Closed: full refund of the remaining payment (cash-out movement for cash), return free minutes, void, audit. |
-| `admin_create_member`, `admin_adjust_balance`, `admin_reissue_qr`, `admin_set_tier_price` | Complimentary member (customer + member + audit); ± balance with reason (can't go negative); card reissue by token hash; tier price + `tier_prices` history. |
+| `admin_create_member`, `admin_adjust_balance`, `admin_reissue_qr`, `admin_set_tier_price` | Complimentary member (customer + member + opening hours + audit), reusing the person's existing customer or ended membership; ± balance with reason (can't go negative); card reissue by token hash; tier price + `tier_prices` history. |
 | `tournament_spots_left(tournament, now)` | Spots minus confirmed entries and live holds. |
 | `expire_stale_tournament_holds(now)` | Marks `held` entries past `hold_expires_at` as `expired`. Returns the count. |
 | `tournament_hold(p)` | One transaction: sweep stale entry holds; tournament published and not started; member active or guest with email/phone; a member with free entries left is **confirmed immediately at $0** (allowance 0 at launch, so today nobody is); spots checked; insert (duplicate → `already_entered`, none left → `tournament_full`); audit. |
 | `tournament_attach_checkout`, `tournament_release_hold` | Store the Checkout session on an entry hold; release a hold now. |
 | `tournament_counter_entry(staff, p)` | One transaction: sweep stale holds; tournament exists and has not started; customer found or created; `free` takes nothing, cash/card needs an open shift; spots checked; entry `confirmed`; payment row; cash movement for cash; audited. The API recomputes the amount from the tournament's fee — the till only proposes. |
-| `tournament_confirm(entry, p)` | Held → confirmed; the amount paid must equal the entry total; payment row; a repeat is `duplicate`; an expired hold raises `hold_expired`. |
+| `tournament_confirm(entry, p)` | Held → confirmed; the amount paid must equal the entry total; payment row; a repeat is `duplicate`; an expired hold raises `hold_expired` (the API refunds in full, audits `tournament.payment_refunded` and emails the customer; a refund Stripe refuses fails the webhook so Stripe retries it, and the idempotency key per entry means a retry never refunds twice). |
 | `pos_refund_payment(payment, staff, amount, reason)` | Partial refund of a cash/card payment: never more than what's left, needs an open till, cash-out movement for cash, audited. Stripe payments are refunded through Stripe. |
 | trigger `audit_config_change` | On config tables (including `venue_photos`, `experiences`, `experience_promos`, `tournaments`, `site_events`): writes `audit_log` in the same transaction for API writes, with actor and reason from request headers. |
 | `register_pin_attempt(staff_id, success, max_attempts, lock_minutes)` | Under a row lock: refuses when locked, resets on success, counts failures, locks for `lock_minutes` on the Nth failure. Returns `(accepted, locked_until, just_locked, failed_count)`. |
@@ -401,7 +432,8 @@ stripe_events         id text PK (Stripe event id), type, payload jsonb, process
 audit_log             actor_staff_id, approver_staff_id null, action, entity, entity_id,
                       before jsonb, after jsonb, reason, ip, created_at
                       -- insert-only: no UPDATE/DELETE grants
-email_log             to, template, entity, entity_id, provider_id, status, created_at
+email_log             to, template, entity, entity_id, provider_id, status, error, attempts, next_attempt_at,
+                      subject, body, attachments (kept only while waiting to be sent: cleared once sent or given up), created_at
 rate_limits           key PK, window_start, hits   -- fixed-window counters shared by all API instances
 ```
 
@@ -428,6 +460,8 @@ rate_limits           key PK, window_start, hits   -- fixed-window counters shar
 | `experiences` | Quick Race 30 min $35.00 · Double Race 60 min $58.00 (badged) · Leaderboard Challenge 30 min $35.00 — all on the simulators, in that order (D78), online and at the counter. Counter only (D115): billiards 30 min $12.50 · 1 hour $25.00 · 2 hours $50.00 (the hourly rate) and simulators 2 hours $116.00 (two Double Sessions), until the owner sets their own prices |
 | `games` | Assetto Corsa Competizione · Assetto Corsa · F1 25, with tracks and cars (D80) |
 | `experience_promos` | Happy Hour, every day 12:00–15:00: $29 / $29 / $49, automatic · Student, every day, all hours: $32 / $32 / $52, only on request |
-| `membership_tiers` | Silver 1000 bp $48.00 60 min cap 600 · Gold 2000 bp $78.00 120/1200 · Diamond 2000 bp $128.00 240/2400, each with a `perks` list and 0 free tournaments |
-| `tournaments`, `site_events` | none — the owner creates these in the back office |
+| `membership_tiers` | Silver 1000 bp $48.00 60 min cap 600 · Gold 2000 bp $78.00 120/1200 · Diamond 2000 bp $128.00 240/2400, each with a `perks` list and 0 free tournaments. Plus the hidden Hours only tier, made by the migration (D131) |
+| `gift_card_products` | 1 h $58.00 · 1 h 30 $93.00 · 2 h $116.00, prices typed in (D122) |
+| `tournaments` | Racegrounds Cup (featured) · Community Race Night · Hot Lap Challenge, details to come (D127) |
+| `site_events` | none — the owner creates these in the back office |
 | `staff` | 1 superadmin, 1 cashier (created via setup script, not committed credentials) |

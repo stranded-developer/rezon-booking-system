@@ -6,6 +6,7 @@ import { writeAudit } from "../lib/audit.js";
 import { auditHeaders } from "../lib/audit-headers.js";
 import { handleBookingCheckoutCompleted, handleBookingCheckoutExpired } from "./bookings.js";
 import { handleEntryCheckoutCompleted, handleEntryCheckoutExpired } from "./tournaments.js";
+import { handleGiftCheckoutCompleted, handleGiftCheckoutExpired } from "./gift-cards.js";
 import { getMember } from "./lookup.js";
 import { currentMemberQr, nextMemberCard } from "../lib/qr.js";
 import { requireStripe, stripeCall } from "../lib/stripe.js";
@@ -75,7 +76,7 @@ export async function syncTierCatalog(deps: AppDeps, tier: Tier, actorStaffId: s
 }
 
 export async function syncCatalog(deps: AppDeps, actorStaffId: string | null) {
-  const { data, error } = await deps.db.from("membership_tiers").select("*").eq("active", true).order("sort");
+  const { data, error } = await deps.db.from("membership_tiers").select("*").eq("active", true).eq("hours_only", false).order("sort");
   if (error) throw mapDbError(error);
   const results = [];
   for (const tier of data) results.push(await syncTierCatalog(deps, tier, actorStaffId));
@@ -229,9 +230,9 @@ export async function handleStripeEvent(deps: AppDeps, event: Stripe.Event) {
     case "checkout.session.completed": {
       const session = event.data.object;
       if (session.mode === "subscription" && session.subscription) await syncSubscription(deps, subscriptionIdOf(session.subscription)!);
-      // A one-off payment is either a booking or a tournament entry; each ignores the other's sessions.
+      // A one-off payment is a booking, a tournament entry or a gift card order; each ignores the others' sessions.
       else if (session.mode === "payment")
-        handled = (await handleBookingCheckoutCompleted(deps, session)) || (await handleEntryCheckoutCompleted(deps, session));
+        handled = (await handleBookingCheckoutCompleted(deps, session)) || (await handleEntryCheckoutCompleted(deps, session)) || (await handleGiftCheckoutCompleted(deps, session));
       else handled = false;
       break;
     }
@@ -239,7 +240,7 @@ export async function handleStripeEvent(deps: AppDeps, event: Stripe.Event) {
       const session = event.data.object;
       handled =
         session.mode === "payment"
-          ? (await handleBookingCheckoutExpired(deps, session)) || (await handleEntryCheckoutExpired(deps, session))
+          ? (await handleBookingCheckoutExpired(deps, session)) || (await handleEntryCheckoutExpired(deps, session)) || (await handleGiftCheckoutExpired(deps, session))
           : false;
       break;
     }
@@ -267,6 +268,8 @@ export async function handleStripeEvent(deps: AppDeps, event: Stripe.Event) {
         p: {
           invoiceId: invoice.id,
           subscriptionId,
+          // What was bought, for an hours-only account's first payment (D131).
+          tierId: sub.metadata?.tier_id ?? null,
           amountPaidCents: invoice.amount_paid,
           periodEnd: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
         } as Json,
@@ -469,6 +472,7 @@ export async function sellMembershipAtCounter(deps: AppDeps, operator: StaffIden
     .select("id, name, monthly_price_cents, monthly_free_minutes")
     .eq("id", input.tierId)
     .eq("active", true)
+    .eq("hours_only", false)
     .maybeSingle();
   if (tierError) throw mapDbError(tierError);
   if (!tier) throw new ApiError(422, "validation_failed", "Choose an active tier");

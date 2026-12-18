@@ -69,6 +69,30 @@ test("a superadmin uses the back office: referral codes, complimentary member, b
   await shot(page, "admin-04-member-balance");
   await page.keyboard.press("Escape");
 
+  // D131: someone with free hours and no membership, all on one form.
+  const hoursName = `E2E Hours ${f.run}`;
+  await page.getByRole("button", { name: "Add complimentary member" }).click();
+  const addHours = page.getByRole("dialog");
+  await addHours.getByLabel("Name").fill(hoursName);
+  await addHours.getByLabel("Email").fill(`e2e-hours-${f.run}@raceground.test`);
+  await addHours.getByLabel("Tier").selectOption({ label: "No membership (hours only)" });
+  await addHours.getByLabel("Reason").fill("Competition prize");
+  await addHours.getByLabel("Hours to give (optional)").fill("1.1");
+  await expect(addHours.getByRole("button", { name: "Create member" })).toBeDisabled();
+  await addHours.getByLabel("Hours to give (optional)").fill("1.5");
+  await shot(page, "admin-04b-hours-only-form");
+  await addHours.getByRole("button", { name: "Create member" }).click();
+  await expect(page.getByText("Member created")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByPlaceholder("Search name, email or phone").fill(hoursName);
+  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("row", { name: new RegExp(hoursName) }).click();
+  await expect(member.getByTestId("member-balance")).toHaveText("90 min");
+  await expect(member).toContainText("No membership (hours only)");
+  await expect(member).not.toContainText("0% off");
+  await shot(page, "admin-04c-hours-only-member");
+  await page.keyboard.press("Escape");
+
   // Rules: an overlapping happy hour is refused with a clear message.
   await page.getByRole("link", { name: "Rates & happy hours", exact: true }).click();
   // The billiard rate is read from the database, not typed in: it is the owner's to change (D74).

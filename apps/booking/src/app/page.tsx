@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { api } from "@/lib/api";
-import { dayName, formatBookingWindow, formatCents, formatRate, formatWallTime } from "@/lib/format";
-import { formatDays, hourlyHappyHoursFor } from "@/lib/happy-hour";
-import type { PublicConfig } from "@/lib/types";
+import { dayName, formatBookingWindow, formatCents, formatWallTime } from "@/lib/format";
+import type { PublicConfig, Tournament } from "@/lib/types";
 import { Chevron, DrivingTiles, EventTiles, HighlightTiles, SectionHeading } from "@/components/home-tiles";
+import { EventCard } from "@/components/event-parts";
 import { ExperienceCard } from "@/components/experience-card";
 import { Reveal } from "@/components/reveal";
 import { RigGallery } from "@/components/rig-gallery";
@@ -35,6 +35,9 @@ export default async function HomePage() {
     );
   }
 
+  // The events section simply isn't there if this fails; the rest of the page still is.
+  const events = await api<{ tournaments: Tournament[] }>("/public/tournaments").then((r) => r.tournaments, () => []);
+
   const tiles = config.tiles ?? [];
   const simulators = config.resourceTypes.find((t) => t.key === "sim")?.resources.length ?? 0;
 
@@ -42,6 +45,7 @@ export default async function HomePage() {
     <>
       <Hero intro={config.venue.intro} simulators={simulators} />
       <WhatYouCanBook config={config} />
+      <EventsAndTournaments events={events} />
       <HighlightTiles tiles={tiles.filter((t) => t.section === "highlights")} />
       <EventTiles tiles={tiles.filter((t) => t.section === "events")} />
       <DrivingTiles tiles={tiles.filter((t) => t.section === "driving")} />
@@ -115,7 +119,7 @@ function WhatYouCanBook({ config }: { config: PublicConfig }) {
         <div className="mt-8 grid gap-4 lg:grid-cols-3">
           {experiences.map((exp, i) => (
             <Reveal key={exp.id} delayMs={i * 80}>
-              <ExperienceCard exp={exp} href={`/book?experience=${exp.key}`} />
+              <ExperienceCard exp={exp} href={`/book?experience=${exp.key}`} showHappyHour={false} />
             </Reveal>
           ))}
         </div>
@@ -137,21 +141,39 @@ function WhatYouCanBook({ config }: { config: PublicConfig }) {
                   {formatCents(type.baseRateCents)}
                   <span className="ml-1 text-xs text-ink-500">/hr</span>
                 </p>
-                {type.fromRateCents < type.baseRateCents ? <p className="tnum text-xs text-ink-500">{formatRate(type.fromRateCents)} in happy hour</p> : null}
               </div>
             </div>
             <p className="mt-4 border-t border-line pt-4 text-xs sm:text-sm text-ink-600">
               Book in {config.sessionMinutes}-minute sessions. Walk in and we charge in 15-minute blocks. Every price includes GST.
             </p>
-            {/* D117: this type's own happy hour, not a package's. */}
-            {hourlyHappyHoursFor(config.happyHours, type.id).map((h) => (
-              <p key={h.name + h.startTime} className="kicker mt-3">
-                {h.name}: {formatWallTime(h.startTime)} to {formatWallTime(h.endTime)}, {formatDays(h.daysOfWeek)}
-              </p>
-            ))}
           </article>
         </Reveal>
       ))}
+    </section>
+  );
+}
+
+/** D126: what's coming up, the featured one first. */
+function EventsAndTournaments({ events }: { events: Tournament[] }) {
+  if (events.length === 0) return null;
+  const shown = [...events].sort((a, b) => Number(b.featured) - Number(a.featured)).slice(0, 3);
+  return (
+    <section aria-label="Events and tournaments" className="bg-deep/70">
+      <div className="mx-auto w-full max-w-6xl px-4 py-16 sm:py-20">
+        <SectionHeading kicker="What's on" title="Events / Tournaments" sub="Race nights, lap challenges and tournaments. Find your next reason to get on track." />
+        <div className="mt-8 grid gap-4 lg:grid-cols-3">
+          {shown.map((event, i) => (
+            <Reveal key={event.id} delayMs={i * 80}>
+              <EventCard event={event} />
+            </Reveal>
+          ))}
+        </div>
+        <Reveal className="mt-8">
+          <ButtonLink href="/tournaments" variant="secondary" size="lg">
+            See all events
+          </ButtonLink>
+        </Reveal>
+      </div>
     </section>
   );
 }
@@ -245,7 +267,7 @@ function ReadyToRace() {
               Book a session
             </ButtonLink>
             <Link href="/tournaments" className="kicker flex items-center gap-1 text-[0.58rem]! tracking-[0.08em]! text-ink-950! hover:text-flag!">
-              See tournaments <Chevron />
+              See events / tournaments <Chevron />
             </Link>
           </div>
         </div>

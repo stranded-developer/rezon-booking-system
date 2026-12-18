@@ -103,17 +103,78 @@ export interface SiteEvent {
   asBanner: boolean;
 }
 
+/** A tournament or an event (D127). A null date or fee is "to be announced". */
 export interface Tournament {
   id: string;
+  slug: string;
+  kind: "tournament" | "event";
   name: string;
+  label: string | null;
+  tagline: string | null;
   blurb: string | null;
-  startsAt: string;
-  venueDate: string;
-  venueTime: string;
+  imageUrl: string | null;
+  featured: boolean;
+  location: string;
+  raceFormat: string | null;
+  signUp: "open" | "interest";
+  startsAt: string | null;
+  venueDate: string | null;
+  venueTime: string | null;
   spots: number;
   spotsLeft: number;
-  entryFeeCents: number;
+  entryFeeCents: number | null;
   full: boolean;
+}
+
+export interface Winner {
+  place: number;
+  firstName: string;
+  prize: string | null;
+  photoUrl: string | null;
+}
+
+export interface TournamentDetail extends Tournament {
+  about: string | null;
+  formatDetail: string | null;
+  rules: string | null;
+  started: boolean;
+  winners: Winner[];
+}
+
+export interface TournamentWinners {
+  id: string;
+  slug: string;
+  name: string;
+  venueDate: string | null;
+  winners: Winner[];
+}
+
+export interface GiftCard {
+  id: string;
+  name: string;
+  minutes: number;
+  priceCents: number;
+}
+
+export interface GiftQuote {
+  lines: { productId: string; name: string; minutes: number; quantity: number; unitPriceCents: number; totalCents: number }[];
+  itemsCents: number;
+  shippingCents: number;
+  totalCents: number;
+  gstCents: number;
+}
+
+export interface GiftOrder {
+  ref: string;
+  status: "held" | "paid" | "posted" | "cancelled" | "expired";
+  items: { name: string; quantity: number; totalCents: number }[];
+  shippingCents: number;
+  totalCents: number;
+  gstCents: number;
+  recipientName: string;
+  suburb: string;
+  state: string;
+  trackingUrl: string | null;
 }
 
 export interface TournamentEntry {
@@ -258,6 +319,8 @@ export interface ReferralCheck {
   type?: "percent" | "fixed";
   value?: number;
   reason?: string;
+  /** Set on a gift card (D121): the session it pays for. */
+  giftCardMinutes?: number | null;
 }
 
 /** GET /me — the signed-in customer and their membership, if any. */
@@ -268,6 +331,8 @@ export interface Account {
     status: "pending" | "active" | "past_due" | "cancelling" | "ended";
     eligible: boolean;
     tier: { id: string; name: string; discountBp: number; monthlyPriceCents: number; monthlyFreeMinutes: number; maxBalanceMinutes: number };
+    /** No membership: only hours the venue gave them (D131). */
+    hoursOnly: boolean;
     pendingTier: { id: string; name: string; monthlyPriceCents: number } | null;
     currentPeriodEnd: string | null;
     /** A 12-month plan (D114) ends here after its last payment; null = rolling monthly. */

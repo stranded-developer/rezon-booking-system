@@ -135,6 +135,12 @@ describe("priceExperience — member, referral and free play", () => {
     expect(r.experience?.promo?.member).toBe(true);
   });
 
+  it("shows no member price to someone with free hours and no membership (D131)", () => {
+    const r = priceExperience(experience({ startAt: aest("2026-09-16T16:00"), member: { tierName: "Hours only", discountBp: 0 } }));
+    expect(r.experience?.promo).toBeNull();
+    expect(r.totalCents).toBe(priceExperience(experience({ startAt: aest("2026-09-16T16:00") })).totalCents);
+  });
+
   it("X12 never stacks a member price on a promotion: the cheapest wins (D82)", () => {
     const happyHour = aest("2026-09-16T13:00");
     // Gold's $28 beats Happy Hour's $29 — and is not $29 less 20%.

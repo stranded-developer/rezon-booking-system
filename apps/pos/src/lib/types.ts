@@ -31,6 +31,8 @@ export interface PosConfig {
   }[];
   rateBands: { id: string; resource_type_id: string; days_of_week: number[]; start_time: string; end_time: string; rate_cents: number }[];
   tiers: { id: string; name: string; discount_bp: number; monthly_free_minutes: number; monthly_price_cents: number; sellable: boolean }[];
+  /** "No membership, hours only" (D131): given in the back office, never sold. */
+  hoursOnlyTierId: string | null;
   /** Walk-in packages, paid up front (D115). */
   packages: CounterPackage[];
 }
@@ -122,6 +124,8 @@ export interface MemberSummary {
   status: string;
   tierName: string;
   discountBp: number;
+  /** No membership, only free hours (D131). */
+  hoursOnly: boolean;
   balanceMinutes: number;
   eligible: boolean;
 }
@@ -135,7 +139,9 @@ export interface ReferralSummary {
   maxUses: number;
   validUntil: string | null;
   usable: boolean;
-  reason: "inactive" | "expired" | "used_up" | null;
+  reason: "inactive" | "expired" | "used_up" | "not_activated" | null;
+  /** Set on a gift card (D121): one simulator session up to this long. */
+  giftCard: { minutes: number } | null;
 }
 
 export interface Quote {

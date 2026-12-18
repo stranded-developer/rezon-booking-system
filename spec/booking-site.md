@@ -6,13 +6,17 @@ Public, mobile-first, with a **light look** (D59): light background, RACEGROUND 
 
 | Route | Purpose |
 |---|---|
-| `/` | Venue intro, photos, address, phone, email and Instagram (all edited in the back office, D58), opening hours, rates, happy hour (each card its own, with its real days, D117), membership teaser, "Book now" |
+| `/` | Venue intro, photos, address, phone, email and Instagram (all edited in the back office, D58), opening hours, rates, Events / Tournaments, membership teaser, "Book now". No happy hour here (D126) |
 | `/book` | Timetable + booking flow |
 | `/booking/[ref]` | Booking status / confirmation (access via signed link) |
 | `/booking/[ref]/cancel` | Cancellation with refund preview (signed link) |
 | `/membership` | Tiers, join. Joining online is account first: sign up → confirm email → log in → pay (D60). Guests booking a session never need an account. |
 | `/login`, `/forgot-password`, `/reset-password` | Member auth |
 | `/account` | Member: tier, status, renewal date, balance + ledger, QR, bookings, change tier, manage billing (Stripe Portal). A 12-month plan (D114) shows when its last payment covers until, and has no Cancel button. |
+| `/tournaments`, `/tournaments/[slug]` | Events and tournaments, a page each: sign up, or register interest while details are to come (D127). `/tournaments/[ref]?token` is an entry |
+| `/tournaments/winners` | Every winner, first names only (D128) |
+| `/gift-cards` | Choose a session and quantity, address, postage from Australia Post, pay on Stripe (D121, D123) |
+| `/gift-cards/[ref]` | The order's one link: on its way, then Australia Post's tracking once posted (D125) |
 | `/terms`, `/privacy`, `/refund-policy` | Legal |
 
 ## 2. Availability
@@ -65,6 +69,8 @@ The customer picks a resource type, then a specific resource or "any available" 
 **Hold expiry.** On `checkout.session.expired`, or when a later hold finds it stale, the booking becomes `expired`, the slot frees up, free minutes are returned and any reserved referral use is released. A payment that arrives for an already expired hold is refunded in full.
 
 ### Referral code checks (server)
+
+A gift card goes in the same box (D121): simulators only, one person, up to its length. A logged-in member can use one too, instead of their member price (D124).
 - The code exists, is active, and is not past `valid_until`.
 - `uses_count + live held reservations < max_uses`.
 - The customer is not logged in as a member.

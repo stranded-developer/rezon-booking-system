@@ -2,7 +2,7 @@ import { formatCents, priceSession, PricingError, toLocal, type PriceResult } fr
 import type { Json } from "@raceground/db";
 import type { AppDeps, StaffIdentity } from "../context.js";
 import { ApiError, mapDbError } from "../errors.js";
-import { getMember, getReferral, type MemberSummary, type ReferralSummary } from "./lookup.js";
+import { checkGiftCardUse, getMember, getReferral, referralRefused, type MemberSummary, type ReferralSummary } from "./lookup.js";
 import { pricePackage } from "./packages.js";
 import { checkStaffPin } from "./pin-check.js";
 import { gstOf, loadExperience, loadPricingContext, loadSettings, parseRange } from "./venue.js";
@@ -116,7 +116,7 @@ export async function quoteClose(deps: AppDeps, sessionId: string, opts: ChargeO
   }
   const referral = referralCode ? await getReferral(db, referralCode, now) : null;
   if (referral && !referral.usable) {
-    throw new ApiError(409, "referral_invalid", "This referral code can no longer be used", { reason: referral.reason });
+    throw referralRefused(referral);
   }
 
   const settings = await loadSettings(db);
@@ -145,6 +145,7 @@ export async function quoteClose(deps: AppDeps, sessionId: string, opts: ChargeO
       if (err instanceof PricingError) throw new ApiError(422, "validation_failed", err.message);
       throw err;
     }
+    if (pricing) checkGiftCardUse(referral, { resourceTypeId: resource.resource_type_id, minutes: pricing.billedMinutes });
   }
 
   return {

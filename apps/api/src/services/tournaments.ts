@@ -1,13 +1,15 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import Stripe from "stripe";
 import { formatCents, roundHalfUp, toLocal } from "@raceground/pricing";
-import type { Db, Json } from "@raceground/db";
+import type { Db, Json, Tables } from "@raceground/db";
 import type { AppDeps } from "../context.js";
 import { ApiError, mapDbError } from "../errors.js";
+import { writeAudit } from "../lib/audit.js";
 import { selectAll } from "../lib/select-all.js";
 import { requireStripe, stripeCall } from "../lib/stripe.js";
 import type { MemberSummary } from "./lookup.js";
 import { loadSettings } from "./venue.js";
+import { photoUrl } from "./venue-photos.js";
 
 /**
  * Tournaments (D68). The shape of this is deliberately the same as a booking: quote, hold with a
@@ -31,18 +33,34 @@ function venueText(instant: Date, timeZone: string) {
 
 export interface PublicTournament {
   id: string;
+  slug: string;
+  kind: "tournament" | "event";
   name: string;
+  label: string | null;
+  tagline: string | null;
   blurb: string | null;
-  startsAt: string;
-  venueDate: string;
-  venueTime: string;
+  imageUrl: string | null;
+  featured: boolean;
+  location: string;
+  raceFormat: string | null;
+  /** "interest" = details are still to come, so people leave their email instead of taking a spot (D127). */
+  signUp: "open" | "interest";
+  startsAt: string | null;
+  venueDate: string | null;
+  venueTime: string | null;
   spots: number;
   spotsLeft: number;
-  entryFeeCents: number;
+  entryFeeCents: number | null;
   full: boolean;
 }
 
-/** Published tournaments that have not started yet, soonest first, with spots left. */
+export interface Winner {
+  place: number;
+  firstName: string;
+  prize: string | null;
+  photoUrl: string | null;
+}
+
 /** The ids go in the URL, so a long list of tournaments is asked about this many at a time. */
 const IDS_PER_REQUEST = 100;
 
@@ -72,6 +90,39 @@ export async function takenSpots(db: Db, tournamentIds: string[], now: Date): Pr
   return taken;
 }
 
+const PUBLIC_COLUMNS = "id, slug, kind, name, label, tagline, blurb, image_path, featured, location, race_format, sign_up, starts_at, spots, entry_fee_cents" as const;
+type PublicRow = Pick<
+  Tables<"tournaments">,
+  "id" | "slug" | "kind" | "name" | "label" | "tagline" | "blurb" | "image_path" | "featured" | "location" | "race_format" | "sign_up" | "starts_at" | "spots" | "entry_fee_cents"
+>;
+
+function publicView(db: Db, t: PublicRow, taken: number, timeZone: string): PublicTournament {
+  const v = t.starts_at ? venueText(new Date(t.starts_at), timeZone) : null;
+  const spotsLeft = Math.max(0, t.spots - taken);
+  return {
+    id: t.id,
+    slug: t.slug,
+    kind: t.kind as PublicTournament["kind"],
+    name: t.name,
+    label: t.label,
+    tagline: t.tagline,
+    blurb: t.blurb,
+    imageUrl: t.image_path ? photoUrl(db, t.image_path) : null,
+    featured: t.featured,
+    location: t.location,
+    raceFormat: t.race_format,
+    signUp: t.sign_up as PublicTournament["signUp"],
+    startsAt: t.starts_at ? new Date(t.starts_at).toISOString() : null,
+    venueDate: v?.date ?? null,
+    venueTime: v?.time ?? null,
+    spots: t.spots,
+    spotsLeft,
+    entryFeeCents: t.entry_fee_cents,
+    full: t.sign_up === "open" && spotsLeft === 0,
+  };
+}
+
+/** Published and not started yet, soonest first; what has no date yet comes last, in the owner's order. */
 export async function listTournaments(deps: AppDeps): Promise<{ timeZone: string; tournaments: PublicTournament[] }> {
   const now = deps.clock.now();
   const settings = await loadSettings(deps.db);
@@ -79,34 +130,75 @@ export async function listTournaments(deps: AppDeps): Promise<{ timeZone: string
 
   const { data, error } = await deps.db
     .from("tournaments")
-    .select("id, name, blurb, starts_at, spots, entry_fee_cents, sort")
+    .select(PUBLIC_COLUMNS)
     .eq("published", true)
-    .gt("starts_at", now.toISOString())
-    .order("starts_at");
+    .or(`starts_at.is.null,starts_at.gt.${now.toISOString()}`)
+    .order("starts_at", { nullsFirst: false })
+    .order("sort")
+    .order("name");
   if (error) throw mapDbError(error);
 
   const taken = await takenSpots(deps.db, data.map((t) => t.id), now);
+  return { timeZone: settings.timezone, tournaments: data.map((t) => publicView(deps.db, t, taken.get(t.id) ?? 0, settings.timezone)) };
+}
 
+/** One tournament's own page. It stays up after the day, with its winners. */
+export async function viewTournament(deps: AppDeps, slug: string) {
+  const now = deps.clock.now();
+  const settings = await loadSettings(deps.db);
+  const { data: t, error } = await deps.db.from("tournaments").select("*, tournament_results(place, first_name, prize, photo_path)").eq("slug", slug).eq("published", true).maybeSingle();
+  if (error) throw mapDbError(error);
+  if (!t) throw new ApiError(404, "not_found", "We couldn't find that event");
+  await deps.db.rpc("expire_stale_tournament_holds", { p_now: now.toISOString() });
+  const taken = await takenSpots(deps.db, [t.id], now);
   return {
-    timeZone: settings.timezone,
-    tournaments: data.map((t) => {
-      const startsAt = new Date(t.starts_at);
-      const v = venueText(startsAt, settings.timezone);
-      const spotsLeft = Math.max(0, t.spots - (taken.get(t.id) ?? 0));
-      return {
-        id: t.id,
-        name: t.name,
-        blurb: t.blurb,
-        startsAt: startsAt.toISOString(),
-        venueDate: v.date,
-        venueTime: v.time,
-        spots: t.spots,
-        spotsLeft,
-        entryFeeCents: t.entry_fee_cents,
-        full: spotsLeft === 0,
-      };
-    }),
+    tournament: {
+      ...publicView(deps.db, t, taken.get(t.id) ?? 0, settings.timezone),
+      about: t.about,
+      formatDetail: t.format_detail,
+      rules: t.rules,
+      started: t.starts_at !== null && new Date(t.starts_at) <= now,
+      winners: winnersOf(deps.db, t.tournament_results),
+    },
   };
+}
+
+const winnersOf = (db: Db, rows: Pick<Tables<"tournament_results">, "place" | "first_name" | "prize" | "photo_path">[]): Winner[] =>
+  [...rows].sort((a, b) => a.place - b.place).map((r) => ({ place: r.place, firstName: r.first_name, prize: r.prize, photoUrl: r.photo_path ? photoUrl(db, r.photo_path) : null }));
+
+/** Every published tournament that has winners, the latest first (D128). */
+export async function listWinners(deps: AppDeps) {
+  const settings = await loadSettings(deps.db);
+  const rows = await selectAll((from, to) =>
+    deps.db
+      .from("tournaments")
+      .select("id, slug, name, starts_at, tournament_results!inner(place, first_name, prize, photo_path)")
+      .eq("published", true)
+      .order("starts_at", { ascending: false, nullsFirst: false })
+      .order("id")
+      .range(from, to),
+  );
+  return {
+    tournaments: rows.map((t) => ({
+      id: t.id,
+      slug: t.slug,
+      name: t.name,
+      venueDate: t.starts_at ? venueText(new Date(t.starts_at), settings.timezone).date : null,
+      winners: winnersOf(deps.db, t.tournament_results),
+    })),
+  };
+}
+
+/** D127: "let me know". Asking twice is fine and changes nothing. */
+export async function registerInterest(deps: AppDeps, tournamentId: string, who: { name: string; email: string }) {
+  const { data: t, error } = await deps.db.from("tournaments").select("id, starts_at").eq("id", tournamentId).eq("published", true).maybeSingle();
+  if (error) throw mapDbError(error);
+  if (!t || (t.starts_at && new Date(t.starts_at) <= deps.clock.now())) throw new ApiError(404, "not_found", "That event is no longer taking names");
+  const { error: saveError } = await deps.db
+    .from("tournament_interest")
+    .upsert({ tournament_id: t.id, name: who.name, email: who.email }, { onConflict: "tournament_id,email", ignoreDuplicates: true });
+  if (saveError) throw mapDbError(saveError);
+  return { registered: true };
 }
 
 // ── Signing up ───────────────────────────────────────────────────────────────
@@ -138,6 +230,8 @@ export function quoteEntry(entryFeeCents: number, member: MemberSummary | null) 
   return { entryFeeCents, totalCents, gstCents, explanation };
 }
 
+const interestOnly = () => new ApiError(409, "tournament_interest_only", "Sign-ups aren't open yet. Register your interest and we'll let you know.");
+
 export async function signUp(
   deps: AppDeps,
   req: SignUpRequest,
@@ -154,6 +248,8 @@ export async function signUp(
     .maybeSingle();
   if (error) throw mapDbError(error);
   if (!tournament || !tournament.published) throw new ApiError(404, "not_found", "That tournament is not open for sign-ups");
+
+  if (tournament.entry_fee_cents === null || tournament.starts_at === null) throw interestOnly();
 
   const quote = quoteEntry(tournament.entry_fee_cents, member);
   if (req.expectedTotalCents !== quote.totalCents) {
@@ -261,8 +357,32 @@ export async function handleEntryCheckoutCompleted(deps: AppDeps, session: Strip
     // A hold that lapsed before the payment landed is refunded, not forced through.
     if (mapped.code !== "hold_expired" && mapped.code !== "amount_mismatch") throw mapped;
     const intent = paymentIntentOf(session);
-    if (intent && deps.stripe) {
-      await stripeCall(() => deps.stripe!.refunds.create({ payment_intent: intent }, { idempotencyKey: `tournament-refund-${entryId}` })).catch(() => undefined);
+    if (!intent) throw new ApiError(500, "no_payment_intent", `Checkout ${session.id} was paid but has no payment to refund`);
+    // A failed refund fails the event: it stays unprocessed and Stripe sends it again. The same key
+    // on that retry returns the refund already made, so the person is never refunded twice.
+    const refund = await stripeCall(() =>
+      requireStripe(deps).refunds.create(
+        { payment_intent: intent, metadata: { tournament_entry_id: entryId, kind: "tournament_unconfirmed" } },
+        { idempotencyKey: `tournament-refund-${entryId}` },
+      ),
+    );
+    await writeAudit(deps.db, {
+      actorStaffId: null,
+      action: "tournament.payment_refunded",
+      entity: "tournament_entries",
+      entityId: entryId,
+      after: { reason: mapped.code, stripe_refund_id: refund.id, amount_cents: refund.amount, payment_intent: intent },
+    });
+    const email = session.customer_details?.email;
+    if (email) {
+      await deps.email.send({
+        template: "tournament_payment_refunded",
+        to: email,
+        subject: `Racegrounds tournament entry ${session.metadata?.tournament_entry_ref ?? ""}: payment refunded`,
+        text: `Hi,\n\nYour payment came through after we had to release the tournament spot you picked, so the entry wasn't made and we've refunded the full ${formatCents(refund.amount)} to your card. Refunds usually show within 5–10 business days.\n\nPlease sign up again at ${deps.env.BOOKING_SITE_URL}/tournaments if spots are still free.\n\nRaceground`,
+        entity: "tournament_entries",
+        entityId: `${entryId}:refunded`,
+      });
     }
     return true;
   }
@@ -379,6 +499,7 @@ export async function addEntryAtCounter(deps: AppDeps, operator: { id: string },
     .maybeSingle();
   if (error) throw mapDbError(error);
   if (!tournament) throw new ApiError(404, "not_found", "Tournament not found");
+  if (tournament.entry_fee_cents === null) throw new ApiError(409, "tournament_interest_only", "This one isn't taking sign-ups yet. Set its date and entry fee first.");
 
   // A member's discount only applies to someone we can identify as a member.
   let member: MemberSummary | null = null;

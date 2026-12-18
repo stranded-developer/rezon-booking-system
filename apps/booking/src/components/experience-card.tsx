@@ -11,10 +11,12 @@ const lengthOf = (minutes: number) => `${minutes} minutes`;
  * and price, ticked lines and a lime button. The price reads as it did before (D112): "from" the
  * cheapest price anyone can pay, "normally" the list price; happy hour has its own violet box.
  *
+ * The home page leaves the happy hour box out at the owner's request (D126); `/book` keeps it.
+ *
  * `href` makes the button a link (the home page); `onBook` makes it open the booking panel (`/book`).
  */
-export function ExperienceCard({ exp, href, onBook }: { exp: Experience; href?: string; onBook?: () => void }) {
-  const happy = happyHourOf(exp);
+export function ExperienceCard({ exp, href, onBook, showHappyHour = true }: { exp: Experience; href?: string; onBook?: () => void; showHappyHour?: boolean }) {
+  const happy = showHappyHour ? happyHourOf(exp) : null;
   const label = exp.buttonLabel ?? `Book ${exp.name}`;
   const buttonClass =
     "display mt-6 flex min-h-12 w-full items-center justify-center rounded-xl bg-flag px-4 py-3 text-center text-sm text-on-flag transition hover:bg-flag-bright";

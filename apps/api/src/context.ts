@@ -2,6 +2,7 @@ import type { Db } from "@raceground/db";
 import type Stripe from "stripe";
 import type { EmailSender } from "./services/email.js";
 import type { Env } from "./env.js";
+import type { PostageQuoter } from "./services/postage.js";
 
 export type StaffRole = "superadmin" | "cashier";
 
@@ -25,6 +26,8 @@ export interface AppDeps {
   /** null when STRIPE_SECRET_KEY isn't configured. */
   stripe: Stripe | null;
   email: EmailSender;
+  /** Australia Post's postage prices (D123). */
+  postage: PostageQuoter;
 }
 
 /** A signed-in booking-site user, linked to their customer record. */

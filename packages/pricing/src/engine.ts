@@ -76,7 +76,8 @@ function applyDiscount(
     | { kind: "referral_fixed"; label: string; code: string; valueCents: number }
     | null = null;
 
-  if (member) {
+  // A tier that takes nothing off (hours only, D131) leaves the price, and the receipt, as they are.
+  if (member && member.discountBp > 0) {
     totalCents = roundHalfUp(subtotalExact * (BP - BigInt(member.discountBp)), denominator * BP);
     draft = {
       kind: "member",
@@ -316,7 +317,7 @@ function choosePrice(
   // it is one more candidate, and the cheapest still wins. Without a flat price for the tier, the
   // tier's percentage off the list price stands in for it.
   let chosen: AppliedExperience["promo"] = promo ? { id: promo.id, name: promo.name, priceCents: promo.priceCents } : null;
-  if (member) {
+  if (member && (memberPriceCents !== undefined || member.discountBp > 0)) {
     if (memberPriceCents !== undefined) assertInteger(memberPriceCents, "memberPriceCents", 0);
     const memberPrice = memberPriceCents ?? Number(roundHalfUp(BigInt(pkg.priceCents) * (BP - BigInt(member.discountBp)), BP));
     if (memberPrice <= (chosen?.priceCents ?? pkg.priceCents)) {

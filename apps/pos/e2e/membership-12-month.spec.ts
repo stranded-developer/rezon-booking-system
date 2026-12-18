@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import Stripe from "stripe";
 import { loadFixture, localSupabase } from "./fixture";
+import { payWithTestCard } from "./stripe";
 
 test.skip(process.env.E2E_STRIPE !== "1", "Set E2E_STRIPE=1 with `stripe listen` forwarding to run the real Stripe checkout test");
 test.setTimeout(240_000);
@@ -52,12 +53,7 @@ test("sell a 12-month plan on the customer's phone: Stripe stops it after 12 pay
 
     const phone = await context.newPage();
     await phone.goto(checkoutUrl);
-    await phone.locator("#cardNumber").fill("4242424242424242");
-    await phone.locator("#cardExpiry").fill("12 / 34");
-    await phone.locator("#cardCvc").fill("123");
-    await phone.locator("#billingName").fill(name);
-    await phone.locator("#billingCountry").selectOption("AU");
-    await phone.getByTestId("hosted-payment-submit-button").click();
+    await payWithTestCard(phone, name);
     await phone.waitForURL(/\/checkout\/complete/, { timeout: 90_000 });
 
     await expect(page.getByTestId("membership-active")).toBeVisible({ timeout: 90_000 });

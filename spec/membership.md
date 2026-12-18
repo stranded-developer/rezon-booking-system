@@ -8,6 +8,8 @@
 | Gold | 10% | $200 | 4 sessions (120 min) | 1200 min |
 | Diamond | 15% | $300 | 8 sessions (240 min) | 2400 min |
 
+**Hours only (D131)** is a hidden fourth tier for someone given free hours without a membership: 0% off, $0, no monthly minutes. Only the back office can give it. It is never listed, sold or sent to Stripe. The receipt shows no discount line. Buying a tier later moves the same account to it, once paid, and keeps the hours.
+
 A session is 30 minutes (D63). Free play is spent the way time is sold: a whole session then 15-minute steps on a booking, and 15-minute blocks at the counter.
 
 All values are editable. Benefits are the discount and free play. There are **no booking privileges**: same 7-day window, same cutoff.

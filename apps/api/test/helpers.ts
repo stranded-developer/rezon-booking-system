@@ -5,6 +5,7 @@ import { inject } from "vitest";
 import Stripe from "stripe";
 import { createApp } from "../src/app.js";
 import { createConsoleEmail } from "../src/services/email.js";
+import type { PostageQuoter } from "../src/services/postage.js";
 import type { Clock } from "../src/context.js";
 import type { StaffRole } from "../src/context.js";
 import { loadEnv, type Env } from "../src/env.js";
@@ -43,8 +44,10 @@ export function testContext(overrides: Record<string, string> = {}) {
   const clock = new TestClock();
   const email = createConsoleEmail(db, env.EMAIL_FROM, () => undefined);
   const stripe = env.STRIPE_SECRET_KEY ? new Stripe(env.STRIPE_SECRET_KEY) : null;
-  const app = createApp({ env, db, clock, stripe, email });
-  return { env, db, app, supabase, clock, email, stripe };
+  // No test talks to Australia Post; one that needs a price sets it here.
+  const postage: PostageQuoter & { cents: number | null } = { cents: null, quote: async () => postage.cents };
+  const app = createApp({ env, db, clock, stripe, email, postage });
+  return { env, db, app, supabase, clock, email, stripe, postage };
 }
 
 export type TestContext = ReturnType<typeof testContext>;

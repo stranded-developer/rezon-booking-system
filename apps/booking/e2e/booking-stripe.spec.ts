@@ -5,6 +5,7 @@
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loadFixture, localSupabase } from "./fixture";
+import { payWithTestCard } from "./stripe";
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/screens/${name}.png`, fullPage: true });
 
@@ -61,13 +62,7 @@ test("a guest pays by card on Stripe and the booking is confirmed, then refunded
   // ── Stripe Checkout ───────────────────────────────────────────────────────
   await page.waitForURL(/checkout\.stripe\.com/, { timeout: 60_000 });
   await expect(page.getByText(f.resourceTypeName).first()).toBeVisible();
-  await page.getByPlaceholder("1234 1234 1234 1234").fill("4242424242424242");
-  await page.getByPlaceholder("MM / YY").fill("12" + String(new Date().getFullYear() + 2).slice(2));
-  await page.getByPlaceholder("CVC").fill("123");
-  const nameOnCard = page.getByPlaceholder("Full name on card");
-  if (await nameOnCard.isVisible().catch(() => false)) await nameOnCard.fill(`E2E Card Guest ${f.run}`);
-  await shot(page, "web-05-stripe-checkout");
-  await page.getByTestId("hosted-payment-submit-button").click();
+  await payWithTestCard(page, `E2E Card Guest ${f.run}`);
 
   // ── Back on the booking page, confirmed by the webhook ────────────────────
   await page.waitForURL(/\/booking\/[A-Z0-9]{6}\?/, { timeout: 90_000 });

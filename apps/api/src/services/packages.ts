@@ -3,7 +3,7 @@ import type { Json } from "@raceground/db";
 import type { AppDeps, StaffIdentity } from "../context.js";
 import { ApiError, mapDbError } from "../errors.js";
 import { buildReceipt, type Tender } from "./charge.js";
-import { getMember, getReferral, type MemberSummary, type ReferralSummary } from "./lookup.js";
+import { checkGiftCardUse, getMember, getReferral, referralRefused, type MemberSummary, type ReferralSummary } from "./lookup.js";
 import { gstOf, loadExperience, loadSettings } from "./venue.js";
 
 /**
@@ -118,8 +118,9 @@ export async function pricePackage(
   }
   const referral = opts.referralCode ? await getReferral(db, opts.referralCode, now) : null;
   if (referral && !referral.usable) {
-    throw new ApiError(409, "referral_invalid", "This referral code can no longer be used", { reason: referral.reason });
+    throw referralRefused(referral);
   }
+  checkGiftCardUse(referral, { resourceTypeId: exp.experience.resourceTypeId, minutes: exp.experience.minutes });
   const step = settings.session_minutes;
   const freeMinutes = opts.freeMinutes ?? 0;
   if (freeMinutes > 0 && !member) throw new ApiError(422, "validation_failed", "Free minutes need a member");

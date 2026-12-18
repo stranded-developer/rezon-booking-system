@@ -12,13 +12,15 @@ export interface MemberSummary {
   tierId: string;
   tierName: string;
   discountBp: number;
+  /** No membership: only hours given in the back office (D131). */
+  hoursOnly: boolean;
   balanceMinutes: number;
   /** Discount and balance may be used (active, or cancelling until period end). */
   eligible: boolean;
 }
 
 const MEMBER_SELECT =
-  "id, member_no, status, current_period_end, stripe_subscription_id, customers!inner(name, email, phone), membership_tiers!members_tier_id_fkey(id, name, discount_bp)" as const;
+  "id, member_no, status, current_period_end, stripe_subscription_id, customers!inner(name, email, phone), membership_tiers!members_tier_id_fkey(id, name, discount_bp, hours_only)" as const;
 
 type MemberRow = {
   id: string;
@@ -27,7 +29,7 @@ type MemberRow = {
   current_period_end: string | null;
   stripe_subscription_id: string | null;
   customers: { name: string; email: string | null; phone: string | null };
-  membership_tiers: { id: string; name: string; discount_bp: number };
+  membership_tiers: { id: string; name: string; discount_bp: number; hours_only: boolean };
 };
 
 /**
@@ -59,6 +61,7 @@ async function withBalances(db: Db, rows: MemberRow[], now: Date = new Date()): 
     tierId: r.membership_tiers.id,
     tierName: r.membership_tiers.name,
     discountBp: r.membership_tiers.discount_bp,
+    hoursOnly: r.membership_tiers.hours_only,
     balanceMinutes: balance.get(r.id) ?? 0,
     eligible: (r.status === "active" || r.status === "cancelling") && !expired(r, now),
   }));
@@ -105,23 +108,27 @@ export interface ReferralSummary {
   maxUses: number;
   validUntil: string | null;
   usable: boolean;
-  reason: "inactive" | "expired" | "used_up" | null;
+  reason: "inactive" | "not_activated" | "expired" | "used_up" | null;
+  /** Set on a gift card (D121): one simulator session, for one person, up to this long. */
+  giftCard: { minutes: number; resourceTypeId: string } | null;
 }
 
 /** Accepts a typed code (any case) or a scanned rg:r:<code>. */
 export async function getReferral(db: Db, input: string, now: Date): Promise<ReferralSummary> {
   const code = input.trim().replace(/^rg:r:/i, "").toUpperCase();
   if (!/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(code)) throw new ApiError(404, "not_found", "Referral code not found");
-  const { data, error } = await db.from("referral_codes").select("*").eq("code", code).maybeSingle();
+  const { data, error } = await db.from("referral_codes").select("*, gift_card_products(resource_type_id)").eq("code", code).maybeSingle();
   if (error) throw mapDbError(error);
   if (!data) throw new ApiError(404, "not_found", "Referral code not found");
   const reason = !data.active
     ? "inactive"
-    : data.valid_until && new Date(data.valid_until) <= now
-      ? "expired"
-      : data.uses_count >= data.max_uses
-        ? "used_up"
-        : null;
+    : data.kind === "gift_card" && !data.activated_at
+      ? "not_activated"
+      : data.valid_until && new Date(data.valid_until) <= now
+        ? "expired"
+        : data.uses_count >= data.max_uses
+          ? "used_up"
+          : null;
   return {
     id: data.id,
     code: data.code,
@@ -132,5 +139,30 @@ export async function getReferral(db: Db, input: string, now: Date): Promise<Ref
     validUntil: data.valid_until,
     usable: reason === null,
     reason,
+    giftCard: data.kind === "gift_card" ? { minutes: data.gift_minutes!, resourceTypeId: data.gift_card_products!.resource_type_id } : null,
   };
+}
+
+/** Why a code was refused, in words staff and customers can act on. */
+export function referralRefused(r: ReferralSummary): ApiError {
+  const message =
+    r.reason === "not_activated"
+      ? "This gift card hasn't been activated. It starts working once its order is posted."
+      : r.giftCard && r.reason === "used_up"
+        ? "This gift card has already been used"
+        : r.giftCard && r.reason === "expired"
+          ? "This gift card has expired"
+          : "This referral code can no longer be used";
+  return new ApiError(409, "referral_invalid", message, { reason: r.reason });
+}
+
+/** D121: what a gift card can be spent on. The database checks it again when it is used. */
+export function checkGiftCardUse(referral: ReferralSummary | null, use: { resourceTypeId: string; minutes: number; partySize?: number }) {
+  const card = referral?.giftCard;
+  if (!card) return;
+  if (use.resourceTypeId !== card.resourceTypeId) throw new ApiError(409, "gift_card_wrong_session", "This gift card is for a simulator session");
+  if ((use.partySize ?? 1) > 1) throw new ApiError(409, "gift_card_one_person", "A gift card is for one person. Book the others separately.");
+  if (use.minutes > card.minutes) {
+    throw new ApiError(409, "gift_card_too_short", `This gift card covers up to ${card.minutes} minutes. Choose a shorter session.`);
+  }
 }

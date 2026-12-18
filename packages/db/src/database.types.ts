@@ -310,37 +310,52 @@ export type Database = {
       }
       email_log: {
         Row: {
+          attachments: Json | null
+          attempts: number
+          body: string | null
           created_at: string
           entity: string | null
           entity_id: string | null
           error: string | null
           id: string
+          next_attempt_at: string | null
           provider_id: string | null
           status: string
+          subject: string | null
           template: string
           to_address: string
           updated_at: string
         }
         Insert: {
+          attachments?: Json | null
+          attempts?: number
+          body?: string | null
           created_at?: string
           entity?: string | null
           entity_id?: string | null
           error?: string | null
           id?: string
+          next_attempt_at?: string | null
           provider_id?: string | null
           status?: string
+          subject?: string | null
           template: string
           to_address: string
           updated_at?: string
         }
         Update: {
+          attachments?: Json | null
+          attempts?: number
+          body?: string | null
           created_at?: string
           entity?: string | null
           entity_id?: string | null
           error?: string | null
           id?: string
+          next_attempt_at?: string | null
           provider_id?: string | null
           status?: string
+          subject?: string | null
           template?: string
           to_address?: string
           updated_at?: string
@@ -624,6 +639,212 @@ export type Database = {
           },
         ]
       }
+      gift_card_order_items: {
+        Row: {
+          id: string
+          minutes: number
+          name: string
+          order_id: string
+          product_id: string
+          quantity: number
+          unit_price_cents: number
+        }
+        Insert: {
+          id?: string
+          minutes: number
+          name: string
+          order_id: string
+          product_id: string
+          quantity: number
+          unit_price_cents: number
+        }
+        Update: {
+          id?: string
+          minutes?: number
+          name?: string
+          order_id?: string
+          product_id?: string
+          quantity?: number
+          unit_price_cents?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gift_card_order_items_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "gift_card_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gift_card_order_items_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "gift_card_products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      gift_card_orders: {
+        Row: {
+          address_line1: string
+          address_line2: string | null
+          buyer_email: string
+          buyer_name: string
+          buyer_phone: string | null
+          cancel_reason: string | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          created_at: string
+          gst_cents: number
+          hold_expires_at: string | null
+          id: string
+          items_cents: number
+          paid_at: string | null
+          postcode: string
+          posted_at: string | null
+          posted_by: string | null
+          recipient_name: string
+          ref: string
+          shipping_cents: number
+          shipping_source: string
+          state: string
+          status: string
+          stripe_checkout_session_id: string | null
+          stripe_payment_intent_id: string | null
+          suburb: string
+          token_hash: string
+          total_cents: number
+          tracking_number: string | null
+          updated_at: string
+        }
+        Insert: {
+          address_line1: string
+          address_line2?: string | null
+          buyer_email: string
+          buyer_name: string
+          buyer_phone?: string | null
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          created_at?: string
+          gst_cents: number
+          hold_expires_at?: string | null
+          id?: string
+          items_cents: number
+          paid_at?: string | null
+          postcode: string
+          posted_at?: string | null
+          posted_by?: string | null
+          recipient_name: string
+          ref?: string
+          shipping_cents: number
+          shipping_source: string
+          state: string
+          status?: string
+          stripe_checkout_session_id?: string | null
+          stripe_payment_intent_id?: string | null
+          suburb: string
+          token_hash: string
+          total_cents: number
+          tracking_number?: string | null
+          updated_at?: string
+        }
+        Update: {
+          address_line1?: string
+          address_line2?: string | null
+          buyer_email?: string
+          buyer_name?: string
+          buyer_phone?: string | null
+          cancel_reason?: string | null
+          cancelled_at?: string | null
+          cancelled_by?: string | null
+          created_at?: string
+          gst_cents?: number
+          hold_expires_at?: string | null
+          id?: string
+          items_cents?: number
+          paid_at?: string | null
+          postcode?: string
+          posted_at?: string | null
+          posted_by?: string | null
+          recipient_name?: string
+          ref?: string
+          shipping_cents?: number
+          shipping_source?: string
+          state?: string
+          status?: string
+          stripe_checkout_session_id?: string | null
+          stripe_payment_intent_id?: string | null
+          suburb?: string
+          token_hash?: string
+          total_cents?: number
+          tracking_number?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gift_card_orders_cancelled_by_fkey"
+            columns: ["cancelled_by"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "gift_card_orders_posted_by_fkey"
+            columns: ["posted_by"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      gift_card_products: {
+        Row: {
+          active: boolean
+          created_at: string
+          follow_session_price: boolean
+          id: string
+          minutes: number
+          name: string
+          price_cents: number
+          resource_type_id: string
+          sort: number
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          follow_session_price?: boolean
+          id?: string
+          minutes: number
+          name: string
+          price_cents: number
+          resource_type_id: string
+          sort?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          follow_session_price?: boolean
+          id?: string
+          minutes?: number
+          name?: string
+          price_cents?: number
+          resource_type_id?: string
+          sort?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gift_card_products_resource_type_id_fkey"
+            columns: ["resource_type_id"]
+            isOneToOne: false
+            referencedRelation: "resource_types"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       happy_hours: {
         Row: {
           active: boolean
@@ -826,6 +1047,7 @@ export type Database = {
           active: boolean
           created_at: string
           discount_bp: number
+          hours_only: boolean
           id: string
           max_balance_minutes: number
           monthly_free_minutes: number
@@ -842,6 +1064,7 @@ export type Database = {
           active?: boolean
           created_at?: string
           discount_bp: number
+          hours_only?: boolean
           id?: string
           max_balance_minutes: number
           monthly_free_minutes: number
@@ -858,6 +1081,7 @@ export type Database = {
           active?: boolean
           created_at?: string
           discount_bp?: number
+          hours_only?: boolean
           id?: string
           max_balance_minutes?: number
           monthly_free_minutes?: number
@@ -905,6 +1129,7 @@ export type Database = {
           booking_id: string | null
           created_at: string
           external_ref: string | null
+          gift_card_order_id: string | null
           gst_cents: number
           id: string
           member_id: string | null
@@ -920,6 +1145,7 @@ export type Database = {
           booking_id?: string | null
           created_at?: string
           external_ref?: string | null
+          gift_card_order_id?: string | null
           gst_cents: number
           id?: string
           member_id?: string | null
@@ -935,6 +1161,7 @@ export type Database = {
           booking_id?: string | null
           created_at?: string
           external_ref?: string | null
+          gift_card_order_id?: string | null
           gst_cents?: number
           id?: string
           member_id?: string | null
@@ -951,6 +1178,13 @@ export type Database = {
             columns: ["booking_id"]
             isOneToOne: false
             referencedRelation: "bookings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payments_gift_card_order_id_fkey"
+            columns: ["gift_card_order_id"]
+            isOneToOne: true
+            referencedRelation: "gift_card_orders"
             referencedColumns: ["id"]
           },
           {
@@ -1116,39 +1350,54 @@ export type Database = {
       }
       referral_codes: {
         Row: {
+          activated_at: string | null
           active: boolean
           code: string
           created_at: string
           created_by: string | null
           discount_type: string
           discount_value: number
+          gift_minutes: number | null
+          gift_order_id: string | null
+          gift_product_id: string | null
           id: string
+          kind: string
           max_uses: number
           updated_at: string
           uses_count: number
           valid_until: string | null
         }
         Insert: {
+          activated_at?: string | null
           active?: boolean
           code?: string
           created_at?: string
           created_by?: string | null
           discount_type: string
           discount_value: number
+          gift_minutes?: number | null
+          gift_order_id?: string | null
+          gift_product_id?: string | null
           id?: string
+          kind?: string
           max_uses: number
           updated_at?: string
           uses_count?: number
           valid_until?: string | null
         }
         Update: {
+          activated_at?: string | null
           active?: boolean
           code?: string
           created_at?: string
           created_by?: string | null
           discount_type?: string
           discount_value?: number
+          gift_minutes?: number | null
+          gift_order_id?: string | null
+          gift_product_id?: string | null
           id?: string
+          kind?: string
           max_uses?: number
           updated_at?: string
           uses_count?: number
@@ -1160,6 +1409,20 @@ export type Database = {
             columns: ["created_by"]
             isOneToOne: false
             referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referral_codes_gift_order_id_fkey"
+            columns: ["gift_order_id"]
+            isOneToOne: false
+            referencedRelation: "gift_card_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "referral_codes_gift_product_id_fkey"
+            columns: ["gift_product_id"]
+            isOneToOne: false
+            referencedRelation: "gift_card_products"
             referencedColumns: ["id"]
           },
         ]
@@ -1821,41 +2084,150 @@ export type Database = {
           },
         ]
       }
-      tournaments: {
+      tournament_interest: {
         Row: {
-          blurb: string | null
           created_at: string
-          entry_fee_cents: number
+          email: string
           id: string
           name: string
-          published: boolean
-          sort: number
-          spots: number
-          starts_at: string
+          tournament_id: string
+        }
+        Insert: {
+          created_at?: string
+          email: string
+          id?: string
+          name: string
+          tournament_id: string
+        }
+        Update: {
+          created_at?: string
+          email?: string
+          id?: string
+          name?: string
+          tournament_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tournament_interest_tournament_id_fkey"
+            columns: ["tournament_id"]
+            isOneToOne: false
+            referencedRelation: "tournaments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tournament_results: {
+        Row: {
+          created_at: string
+          first_name: string
+          id: string
+          photo_path: string | null
+          place: number
+          prize: string | null
+          tournament_id: string
           updated_at: string
         }
         Insert: {
-          blurb?: string | null
           created_at?: string
-          entry_fee_cents: number
+          first_name: string
           id?: string
-          name: string
-          published?: boolean
-          sort?: number
-          spots: number
-          starts_at: string
+          photo_path?: string | null
+          place: number
+          prize?: string | null
+          tournament_id: string
           updated_at?: string
         }
         Update: {
+          created_at?: string
+          first_name?: string
+          id?: string
+          photo_path?: string | null
+          place?: number
+          prize?: string | null
+          tournament_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tournament_results_tournament_id_fkey"
+            columns: ["tournament_id"]
+            isOneToOne: false
+            referencedRelation: "tournaments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tournaments: {
+        Row: {
+          about: string | null
+          blurb: string | null
+          created_at: string
+          entry_fee_cents: number | null
+          featured: boolean
+          format_detail: string | null
+          id: string
+          image_path: string | null
+          kind: string
+          label: string | null
+          location: string
+          name: string
+          published: boolean
+          race_format: string | null
+          rules: string | null
+          sign_up: string
+          slug: string
+          sort: number
+          spots: number
+          starts_at: string | null
+          tagline: string | null
+          updated_at: string
+        }
+        Insert: {
+          about?: string | null
           blurb?: string | null
           created_at?: string
-          entry_fee_cents?: number
+          entry_fee_cents?: number | null
+          featured?: boolean
+          format_detail?: string | null
           id?: string
+          image_path?: string | null
+          kind?: string
+          label?: string | null
+          location?: string
+          name: string
+          published?: boolean
+          race_format?: string | null
+          rules?: string | null
+          sign_up?: string
+          slug?: string
+          sort?: number
+          spots: number
+          starts_at?: string | null
+          tagline?: string | null
+          updated_at?: string
+        }
+        Update: {
+          about?: string | null
+          blurb?: string | null
+          created_at?: string
+          entry_fee_cents?: number | null
+          featured?: boolean
+          format_detail?: string | null
+          id?: string
+          image_path?: string | null
+          kind?: string
+          label?: string | null
+          location?: string
           name?: string
           published?: boolean
+          race_format?: string | null
+          rules?: string | null
+          sign_up?: string
+          slug?: string
           sort?: number
           spots?: number
-          starts_at?: string
+          starts_at?: string | null
+          tagline?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -1900,6 +2272,8 @@ export type Database = {
           cash_variance_threshold_cents: number
           contact_email: string | null
           created_at: string
+          gift_fallback_shipping_cents: number
+          gift_sender_postcode: string
           hold_ttl_minutes: number
           id: number
           instagram_url: string | null
@@ -1924,6 +2298,8 @@ export type Database = {
           cash_variance_threshold_cents?: number
           contact_email?: string | null
           created_at?: string
+          gift_fallback_shipping_cents?: number
+          gift_sender_postcode?: string
           hold_ttl_minutes?: number
           id?: number
           instagram_url?: string | null
@@ -1948,6 +2324,8 @@ export type Database = {
           cash_variance_threshold_cents?: number
           contact_email?: string | null
           created_at?: string
+          gift_fallback_shipping_cents?: number
+          gift_sender_postcode?: string
           hold_ttl_minutes?: number
           id?: number
           instagram_url?: string | null
@@ -2027,6 +2405,7 @@ export type Database = {
           active: boolean
           created_at: string
           discount_bp: number
+          hours_only: boolean
           id: string
           max_balance_minutes: number
           monthly_free_minutes: number
@@ -2098,6 +2477,70 @@ export type Database = {
       expire_stale_tournament_holds: {
         Args: { p_now?: string }
         Returns: number
+      }
+      gift_order_attach_checkout: {
+        Args: { p_checkout_session_id: string; p_order: string }
+        Returns: undefined
+      }
+      gift_order_cancel: {
+        Args: { p: Json; p_order: string; p_staff: string }
+        Returns: Json
+      }
+      gift_order_confirm: { Args: { p: Json; p_order: string }; Returns: Json }
+      gift_order_create: {
+        Args: { p: Json }
+        Returns: {
+          address_line1: string
+          address_line2: string | null
+          buyer_email: string
+          buyer_name: string
+          buyer_phone: string | null
+          cancel_reason: string | null
+          cancelled_at: string | null
+          cancelled_by: string | null
+          created_at: string
+          gst_cents: number
+          hold_expires_at: string | null
+          id: string
+          items_cents: number
+          paid_at: string | null
+          postcode: string
+          posted_at: string | null
+          posted_by: string | null
+          recipient_name: string
+          ref: string
+          shipping_cents: number
+          shipping_source: string
+          state: string
+          status: string
+          stripe_checkout_session_id: string | null
+          stripe_payment_intent_id: string | null
+          suburb: string
+          token_hash: string
+          total_cents: number
+          tracking_number: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "gift_card_orders"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      gift_order_post: {
+        Args: { p: Json; p_order: string; p_staff: string }
+        Returns: Json
+      }
+      gift_order_release: { Args: { p_order: string }; Returns: string }
+      gift_order_set_tracking: {
+        Args: {
+          p_order: string
+          p_reason: string
+          p_staff: string
+          p_tracking: string
+        }
+        Returns: undefined
       }
       member_link_account: {
         Args: {

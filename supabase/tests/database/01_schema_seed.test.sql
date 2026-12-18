@@ -11,7 +11,9 @@ select tables_are(
     'shifts', 'payments', 'refunds', 'cash_movements', 'price_overrides',
     'stripe_events', 'audit_log', 'email_log', 'rate_limits', 'venue_photos',
     'experiences', 'experience_promos', 'tournaments', 'tournament_entries', 'site_events',
-    'games', 'game_tracks', 'game_cars', 'experience_member_prices', 'site_tiles'
+    'games', 'game_tracks', 'game_cars', 'experience_member_prices', 'site_tiles',
+    'gift_card_products', 'gift_card_orders', 'gift_card_order_items',
+    'tournament_interest', 'tournament_results'
   ],
   'public schema has exactly the spec tables'
 );
@@ -78,7 +80,7 @@ select results_eq(
 
 select results_eq(
   $$ select name::text, discount_bp, monthly_price_cents, monthly_free_minutes, max_balance_minutes
-     from membership_tiers order by sort $$,
+     from membership_tiers where not hours_only order by sort $$,
   $$ values ('Silver', 1000, 4800, 60, 600), ('Gold', 2000, 7800, 120, 1200), ('Diamond', 2000, 12800, 240, 2400) $$,
   'tiers: 10/20/20% off, $48/$78/$128, free play 2/4/8 sessions a month, capped at ten months'
 );

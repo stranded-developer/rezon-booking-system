@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
@@ -59,6 +59,21 @@ export function AccountView() {
     };
   }, [request]);
 
+  // Back from paying on Stripe: the browser can get here before Stripe's confirmation does, so look
+  // again every few seconds (for a minute) rather than leave "waiting for your first payment" up.
+  const looks = useRef(0);
+  const justPaid = search.get("membership") === "started";
+  useEffect(() => {
+    if (!justPaid || !account || looks.current >= 20) return;
+    const m = account.member;
+    if (m && !m.hoursOnly && m.status !== "pending" && m.status !== "ended") return;
+    const timer = setTimeout(() => {
+      looks.current += 1;
+      reloadAccount();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [justPaid, account, reloadAccount]);
+
   async function run(label: string, fn: () => Promise<string | null>) {
     setBusy(label);
     setError(null);
@@ -99,18 +114,18 @@ export function AccountView() {
         </Button>
       </div>
 
-      {search.get("membership") === "started" ? <Notice tone="good">Thanks! Your membership starts as soon as Stripe confirms the payment.</Notice> : null}
+      {justPaid ? <Notice tone="good">Thanks! Your membership starts as soon as Stripe confirms the payment.</Notice> : null}
       {note ? <Notice tone="good">{note}</Notice> : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
 
       {member ? (
-        <Card title={`${member.tier.name} membership`}>
+        <Card title={member.hoursOnly ? "Your free hours" : `${member.tier.name} membership`}>
           <div className="space-y-1">
             <Row label="Member number" value={member.memberNo} />
             <Row label="Status" value={STATUS_TEXT[member.status] ?? member.status} />
-            <Row label="Discount" value={`${member.tier.discountBp / 100}% off every session`} />
+            {member.hoursOnly ? null : <Row label="Discount" value={`${member.tier.discountBp / 100}% off every session`} />}
             {member.currentPeriodEnd ? (
-              <Row label={member.status === "cancelling" ? "Benefits end" : "Renews"} value={formatVenueDate(member.currentPeriodEnd.slice(0, 10))} />
+              <Row label={member.hoursOnly ? "Use them by" : member.status === "cancelling" ? "Benefits end" : "Renews"} value={formatVenueDate(member.currentPeriodEnd.slice(0, 10))} />
             ) : null}
             {fixedTerm && member.termEndsAt ? <Row label="12-month plan" value={`Last payment covers until ${formatVenueDate(member.termEndsAt.slice(0, 10))}`} /> : null}
             {member.billedOnline && !fixedTerm && member.status !== "cancelling" && member.status !== "ended" ? (
@@ -187,6 +202,8 @@ export function AccountView() {
                   </Button>
                 ) : null}
               </>
+            ) : member.hoursOnly ? (
+              <ButtonLink href="/membership">See the memberships</ButtonLink>
             ) : (
               <p className="text-sm text-ink-500">Your membership is managed by the venue. Ask at the counter to change it.</p>
             )}

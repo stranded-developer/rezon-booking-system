@@ -20,7 +20,7 @@ import { buildIcs } from "../lib/ics.js";
 import { selectAll } from "../lib/select-all.js";
 import { requireStripe, stripeCall } from "../lib/stripe.js";
 import { experienceHappyHour, sessionHappyHour, type HappyHourPrice } from "./happy-hour.js";
-import { getReferral, type MemberSummary, type ReferralSummary } from "./lookup.js";
+import { checkGiftCardUse, getReferral, referralRefused, type MemberSummary, type ReferralSummary } from "./lookup.js";
 import { loadExperience, loadPricingContext, loadPromos, loadSessionPackages, loadSettings, parseRange, toExperience, wallTime, type ExperienceContext } from "./venue.js";
 import { listTiles } from "./site-tiles.js";
 import { listPhotos } from "./venue-photos.js";
@@ -66,7 +66,7 @@ export async function publicConfig(deps: AppDeps) {
     db.from("resources").select("id, label, resource_type_id, sort").eq("active", true).order("sort").order("label"),
     db.from("opening_hours").select("*").order("day_of_week"),
     db.from("happy_hours").select("*").eq("active", true),
-    db.from("membership_tiers").select("id, name, discount_bp, monthly_price_cents, monthly_free_minutes, max_balance_minutes, perks, stripe_price_id, sort").eq("active", true).order("sort"),
+    db.from("membership_tiers").select("id, name, discount_bp, monthly_price_cents, monthly_free_minutes, max_balance_minutes, perks, stripe_price_id, sort").eq("active", true).eq("hours_only", false).order("sort"),
     db.from("rate_bands").select("*").eq("active", true),
     listPhotos(db),
     // Counter-only packages (D115) are not on the website.
@@ -482,8 +482,9 @@ export async function quoteBooking(deps: AppDeps, req: BookingRequest, member: M
 
   const referral = req.referralCode ? await checkReferral(deps, req.referralCode, now) : null;
   if (referral && !referral.usable) {
-    throw new ApiError(409, "referral_invalid", "This referral code can no longer be used", { reason: referral.reason });
+    throw referralRefused(referral);
   }
+  checkGiftCardUse(referral, { resourceTypeId: type.id, minutes: durationMinutes, partySize });
   const freeMinutes = req.freeMinutes ?? 0;
   if (freeMinutes > 0 && !member) throw new ApiError(422, "validation_failed", "Free minutes need a member");
   // Free play is spent the way the time is sold: whole sessions (D90). The quote has to check
@@ -1248,11 +1249,18 @@ export async function bookingsForDay(deps: AppDeps, date: string, q?: string) {
 }
 
 // ── Reminders ────────────────────────────────────────────────────────────────
+/** Reminders sent at once: quick enough for a busy day, gentle on Resend's rate limit. */
+const REMINDERS_AT_ONCE = 2;
+/** Stop starting new reminders after this long: the function is stopped at 60 seconds (vercel.json). */
+const REMINDER_BUDGET_MS = 40_000;
+
 /**
  * Once a day (owner decision D54): remind everyone with a confirmed booking tomorrow (venue date).
- * Safe to run more than once: each booking gets at most one reminder (email_log).
+ * Safe to run more than once: each booking gets at most one reminder (email_log), so a run that ran
+ * out of time is finished by running it again. Afterwards, emails that failed earlier are retried.
  */
-export async function sendDayBeforeReminders(deps: AppDeps) {
+export async function sendDayBeforeReminders(deps: AppDeps, budgetMs = REMINDER_BUDGET_MS) {
+  const startedAt = Date.now();
   const settings = await loadSettings(deps.db);
   const tz = settings.timezone;
   const tomorrow = addDaysToDate(toLocal(deps.clock.now().getTime(), tz).date, 1);
@@ -1268,12 +1276,16 @@ export async function sendDayBeforeReminders(deps: AppDeps) {
   if (error) throw mapDbError(error);
   let sent = 0;
   let skipped = 0;
-  for (const b of data as unknown as BookingRow[]) {
+  const due = (data as unknown as BookingRow[]).filter((b) => {
+    const { start } = parseRange(b.period);
+    return start.getTime() >= from && start.getTime() < to;
+  });
+  const queue = [...due];
+  const remind = async (b: BookingRow) => {
     const { start, end } = parseRange(b.period);
-    if (start.getTime() < from || start.getTime() >= to) continue;
     if (!b.customers.email) {
       skipped += 1;
-      continue;
+      return;
     }
     const s = venueText(start, tz);
     const result = await deps.email.send({
@@ -1286,6 +1298,18 @@ export async function sendDayBeforeReminders(deps: AppDeps) {
     });
     if (result.sent) sent += 1;
     else skipped += 1;
-  }
-  return { date: tomorrow, sent, skipped };
+  };
+  const worker = async () => {
+    for (let b = queue.shift(); b; b = queue.shift()) {
+      await remind(b);
+      if (Date.now() - startedAt > budgetMs) return;
+    }
+  };
+  await Promise.all(Array.from({ length: REMINDERS_AT_ONCE }, worker));
+  const remaining = queue.length;
+  if (remaining > 0) console.error(`Reminders: ran out of time with ${remaining} not sent; run /cron/reminders again to finish.`);
+  // Retries only when there is time left, so the reminders themselves always come first. Real time,
+  // not the venue clock: the email log's times are the database's own.
+  const retried = remaining === 0 ? await deps.email.retryDue() : null;
+  return { date: tomorrow, sent, skipped, remaining, retried };
 }

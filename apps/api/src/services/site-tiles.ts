@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 import type { Db } from "@raceground/db";
 import { ApiError, mapDbError } from "../errors.js";
 import { auditHeaders } from "../lib/audit-headers.js";
-import { detectImageType, MAX_PHOTO_BYTES, PHOTO_BUCKET, photoUrl } from "./venue-photos.js";
+import { photoUrl, removeImage, storeImage } from "./venue-photos.js";
 
 /** The home page's image tiles (D87). Images share the website photos' bucket, under `tiles/`. */
 export const TILE_SECTIONS = ["highlights", "events", "driving"] as const;
@@ -72,26 +71,15 @@ export async function updateTile(
 /** Puts a new image on a tile. The old file is removed only after the tile points at the new one. */
 export async function setTileImage(db: Db, actor: string, id: string, file: File) {
   const tile = await tileById(db, id);
-  if (file.size === 0) throw new ApiError(422, "validation_failed", "The file is empty");
-  if (file.size > MAX_PHOTO_BYTES) throw new ApiError(422, "validation_failed", "Images can be at most 5 MB");
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const type = detectImageType(bytes);
-  if (!type) throw new ApiError(422, "validation_failed", "Upload a JPEG, PNG or WebP image");
-
-  const path = `tiles/${randomUUID()}.${type.ext}`;
-  const { error: uploadError } = await db.storage.from(PHOTO_BUCKET).upload(path, bytes, { contentType: type.contentType, upsert: false, cacheControl: "31536000" });
-  if (uploadError) {
-    console.error("Tile image upload failed", uploadError);
-    throw new ApiError(502, "storage_failed", "The image couldn't be saved. Please try again.");
-  }
+  const path = await storeImage(db, "tiles", file);
   const { data, error } = await auditHeaders(db.from("site_tiles").update({ image_path: path }).eq("id", id), actor, "Tile image changed")
     .select("id, section, title, image_path, sort, active")
     .single();
   if (error) {
-    await db.storage.from(PHOTO_BUCKET).remove([path]);
+    await removeImage(db, path);
     throw mapDbError(error);
   }
-  if (tile.image_path) await removeFile(db, tile.image_path);
+  if (tile.image_path) await removeImage(db, tile.image_path);
   return view(db, data);
 }
 
@@ -102,7 +90,7 @@ export async function clearTileImage(db: Db, actor: string, id: string) {
     .select("id, section, title, image_path, sort, active")
     .single();
   if (error) throw mapDbError(error);
-  if (tile.image_path) await removeFile(db, tile.image_path);
+  if (tile.image_path) await removeImage(db, tile.image_path);
   return view(db, data);
 }
 
@@ -110,12 +98,6 @@ export async function removeTile(db: Db, actor: string, id: string, reason?: str
   const tile = await tileById(db, id);
   const { error } = await auditHeaders(db.from("site_tiles").delete().eq("id", id), actor, reason);
   if (error) throw mapDbError(error);
-  if (tile.image_path) await removeFile(db, tile.image_path);
+  if (tile.image_path) await removeImage(db, tile.image_path);
   return { removed: true };
-}
-
-/** A file left behind by a failure is harmless; a tile pointing at a missing file is not. */
-async function removeFile(db: Db, path: string) {
-  const { error } = await db.storage.from(PHOTO_BUCKET).remove([path]);
-  if (error) console.error("Tile image file not removed", path, error);
 }

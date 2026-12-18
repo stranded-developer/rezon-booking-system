@@ -25,6 +25,10 @@
     {
       "path": "/cron/holds",
       "schedule": "40 22 * * *"
+    },
+    {
+      "path": "/cron/emails",
+      "schedule": "15 * * * *"
     }
   ]
 }

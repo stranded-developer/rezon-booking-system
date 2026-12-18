@@ -59,11 +59,13 @@ export function SellMembershipDialog({ onClose }: { onClose: () => void }) {
   const [hasCard, setHasCard] = useState(false);
   const [qr, setQr] = useState<string | null>(null);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  // Someone with free hours only (D131) is already "active" before they pay.
+  const paid = member?.eligible === true && !member.hoursOnly;
   const chosenTier = tiers.find((t) => t.id === form.tierId) ?? null;
 
   // Wait for Stripe to confirm the payment (the webhook activates the member).
   useEffect(() => {
-    if (!checkout || member?.eligible) return;
+    if (!checkout || paid) return;
     let cancelled = false;
     const tick = () =>
       api<{ member: MemberSummary; hasCard: boolean }>(`/pos/memberships/${checkout.memberId}`, { passive: true })
@@ -79,7 +81,7 @@ export function SellMembershipDialog({ onClose }: { onClose: () => void }) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [api, checkout, member?.eligible]);
+  }, [api, checkout, paid]);
 
   if (qr && member) {
     return (
@@ -116,7 +118,7 @@ export function SellMembershipDialog({ onClose }: { onClose: () => void }) {
   }
 
   if (checkout) {
-    const active = member?.eligible === true;
+    const active = paid;
     return (
       <Modal title={active ? "Membership active" : "Scan to pay"} onClose={onClose}>
         {active && member ? (

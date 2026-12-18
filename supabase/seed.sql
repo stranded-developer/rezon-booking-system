@@ -65,7 +65,7 @@ values
   ]);
 
 insert into public.tier_prices (tier_id, amount_cents)
-select id, monthly_price_cents from public.membership_tiers;
+select id, monthly_price_cents from public.membership_tiers where not hours_only;
 
 -- ── Experiences and their promotional prices (D65, D66) ─────────────────────
 -- Simulators (VR rigs included, D77) are sold online as named packages at a flat price.
@@ -149,4 +149,7 @@ update public.membership_tiers set perks = array[
   'Birthday FREE 1 session play and Exclusive promo if you host your birthday with us'
 ], monthly_free_tournaments = 1 where name = 'Diamond';
 -- Every tier also lists the members' nights (D108), as migration 20261015003600 does for a live venue.
-update public.membership_tiers set perks = perks || array['SPECIAL MEMBERS NIGHTS ONLY EVENTS'];
+update public.membership_tiers set perks = perks || array['SPECIAL MEMBERS NIGHTS ONLY EVENTS'] where not hours_only;
+
+-- ── Gift cards (D121) ───────────────────────────────────────────────────────
+select private.seed_gift_card_products();

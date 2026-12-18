@@ -24,6 +24,7 @@ test.afterAll(async () => {
   const db = localSupabase();
   await db.from("experiences").update({ active: false }).eq("name", expName);
   await db.from("tournaments").update({ published: false }).eq("name", tournamentName);
+  await db.from("tournaments").delete().eq("name", `${tournamentName} Night`);
   await db.from("site_events").update({ active: false }).eq("title", eventTitle);
 });
 
@@ -121,16 +122,16 @@ test("a superadmin creates an experience, a promotional price, a tournament and 
   expect(audit!.actor_staff_id).not.toBeNull();
 
   // ── A tournament, saved as a draft until it is published (D68) ────────────
-  await openAdmin(page, "Tournaments");
-  await expect(page.getByRole("heading", { name: "Tournaments" })).toBeVisible();
-  await page.getByRole("button", { name: "Add tournament" }).click();
+  await openAdmin(page, "Events & tournaments");
+  await expect(page.getByRole("heading", { name: "Events & tournaments" })).toBeVisible();
+  await page.getByRole("button", { name: "Add event or tournament" }).click();
   const tDialog = page.getByRole("dialog");
   await tDialog.getByRole("textbox", { name: "Name", exact: true }).fill(tournamentName);
   const inTenDays = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 16);
   await tDialog.getByRole("textbox", { name: /^Starts/ }).fill(inTenDays);
   await tDialog.getByRole("textbox", { name: /^Spots/ }).fill("12");
   await tDialog.getByRole("textbox", { name: /^Entry fee/ }).fill("25.00");
-  await tDialog.getByRole("button", { name: "Add tournament" }).click();
+  await tDialog.getByRole("button", { name: "Add", exact: true }).click();
 
   const row = page.locator("tr").filter({ hasText: tournamentName });
   await expect(row).toContainText("Draft");
@@ -138,6 +139,32 @@ test("a superadmin creates an experience, a promotional price, a tournament and 
   await row.getByRole("button", { name: "Publish" }).click();
   await expect(row).toContainText("Published");
   await shot(page, "pos-21-tournaments");
+
+  // Details to be announced: no date or fee needed, only once "register interest" is chosen (D127).
+  await page.getByRole("button", { name: "Add event or tournament" }).click();
+  await tDialog.getByRole("button", { name: "Event", exact: true }).click();
+  await tDialog.getByRole("textbox", { name: "Name", exact: true }).fill(`${tournamentName} Night`);
+  await expect(tDialog.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
+  await tDialog.getByRole("radio", { name: /Register interest only/ }).check();
+  await shot(page, "pos-21b-add-event");
+  await tDialog.getByRole("button", { name: "Add", exact: true }).click();
+  const night = page.locator("tr").filter({ hasText: `${tournamentName} Night` });
+  await expect(night).toContainText("To be announced");
+  await expect(night).toContainText("0 interested");
+
+  // Winners: first names only (D128).
+  await row.first().getByRole("button", { name: /^Winners/ }).click();
+  const winners = page.getByRole("dialog");
+  await winners.getByLabel("First name").fill("Sam Smith");
+  await winners.getByRole("button", { name: "Add winner" }).click();
+  await expect(winners.getByText(/First name only/)).toBeVisible();
+  await winners.getByLabel("First name").fill("Sam");
+  await winners.getByLabel("Prize (optional)").fill("$500 cash");
+  await winners.getByRole("button", { name: "Add winner" }).click();
+  await expect(winners.getByTestId("winner")).toContainText("$500 cash");
+  await expect(winners.getByLabel("Place")).toHaveValue("2");
+  await shot(page, "pos-21c-winners");
+  await page.keyboard.press("Escape");
 
   // ── An event for the website's pop-up and banner (D69) ────────────────────
   await openAdmin(page, "What's on");

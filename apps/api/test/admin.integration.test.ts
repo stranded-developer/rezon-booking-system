@@ -304,7 +304,19 @@ describe("referral codes", () => {
     expect(full.status).toBe(201);
     expect(full.json.codes[0]).toMatchObject({ discount_type: "percent", discount_value: 10000 });
     expect((await admin("/referral-codes", { body: { type: "fixed", value: 0, maxUses: 1 } })).status).toBe(422);
-    expect((await admin("/referral-codes", { body: { type: "fixed", value: 100, maxUses: 1, count: 101 } })).status).toBe(422);
+    expect((await admin("/referral-codes", { body: { type: "fixed", value: 100, maxUses: 1, count: 1001 } })).status).toBe(422);
+  });
+
+  it("makes a batch of 1000 single-use codes, and lists every one (D126)", async () => {
+    const r = await admin("/referral-codes", { body: { type: "fixed", value: 500, maxUses: 1, count: 1000, reason: "Bulk flyer" } });
+    expect(r.status, JSON.stringify(r.json.error)).toBe(201);
+    const codes = (r.json.codes as { code: string; max_uses: number }[]).map((c) => c.code);
+    expect(new Set(codes).size).toBe(1000);
+    expect(r.json.codes.every((c: { max_uses: number }) => c.max_uses === 1)).toBe(true);
+    // 23E456 would open in a spreadsheet as a number.
+    expect(codes.filter((c) => /^\d+E\d+$/.test(c))).toEqual([]);
+    const listed = new Set(((await admin("/referral-codes")).json.codes as { code: string }[]).map((c) => c.code));
+    expect(codes.filter((c) => !listed.has(c))).toEqual([]);
   });
 
   it("won't lower max uses below uses already made; deactivation is audited", async () => {

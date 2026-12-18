@@ -73,6 +73,15 @@ test("the home page shows what the back office says", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Hours" })).toBeVisible();
   await expect(page.getByText(`${venueTime(f.openTime)} – ${venueTime(f.closeTime)}`).first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Silver" })).toBeVisible();
+  // D126: no happy hour on the front page; the booking page still shows it (tested below).
+  await expect(page.getByRole("main").getByText(/happy hour/i)).toHaveCount(0);
+  // In its place, what's coming up.
+  const whatsOn = page.getByRole("region", { name: "Events and tournaments" });
+  await expect(whatsOn.getByRole("heading", { name: "Events / Tournaments" })).toBeVisible();
+  await expect(whatsOn.getByRole("link", { name: "See all events" })).toHaveAttribute("href", "/tournaments");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByRole("link", { name: "Events / Tournaments" })).toHaveAttribute("href", "/tournaments");
+  await expect(nav.getByRole("link", { name: "Gift cards" })).toHaveAttribute("href", "/gift-cards");
   await shot(page, "web-01-home");
 
   // D87: the tile sections, from the back office, in their order under the hero.

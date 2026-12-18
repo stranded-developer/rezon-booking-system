@@ -9,6 +9,8 @@ import { requireOperator, requireStaffDevice } from "../middleware/auth.js";
 import { createStaff, listStaff, updateStaff } from "../services/staff.js";
 import { validate } from "../validate.js";
 import { adminConfigRoutes } from "./admin-config.js";
+import { adminGiftCardRoutes } from "./admin-gift-cards.js";
+import { adminTournamentRoutes } from "./admin-tournaments.js";
 import { adminMemberRoutes } from "./admin-members.js";
 
 export const adminRoutes = new Hono<AppEnv>();
@@ -99,3 +101,5 @@ adminRoutes.get("/audit", validate("query", AuditQuery), async (c) => {
 adminRoutes.route("/", adminConfigRoutes);
 adminRoutes.route("/", adminMemberRoutes);
 adminRoutes.route("/", adminBookingRoutes);
+adminRoutes.route("/", adminGiftCardRoutes);
+adminRoutes.route("/", adminTournamentRoutes);

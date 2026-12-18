@@ -4,6 +4,7 @@ import { createApp, type App } from "./app.js";
 import { systemClock } from "./context.js";
 import { loadEnv } from "./env.js";
 import { createEmailSender } from "./services/email.js";
+import { createAusPost } from "./services/postage.js";
 
 /**
  * The app as it runs for real: environment, database, Stripe and email.
@@ -18,5 +19,6 @@ export function createAppFromEnv(source: Record<string, string | undefined> = pr
     clock: systemClock,
     stripe: env.STRIPE_SECRET_KEY ? new Stripe(env.STRIPE_SECRET_KEY) : null,
     email: createEmailSender(db, env),
+    postage: createAusPost(env.AUSPOST_API_KEY),
   });
 }

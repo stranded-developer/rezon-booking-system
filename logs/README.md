@@ -13,7 +13,7 @@ Everything that was planned, decided and built, one file per step so each can be
 3. **When a rule seems odd,** search `decisions/` for its D-number (e.g. `D48`). Later decision files supersede earlier ones; each file's header says what it supersedes.
 4. **Planning history** (the original plan and questions Q1–Q23) is in `planning/`. It's background only.
 
-## Current status (2026-11-29)
+## Current status (2026-12-17)
 
 | Area | State |
 |---|---|
@@ -75,6 +75,9 @@ Everything that was planned, decided and built, one file per step so each can be
 | Packages paid now or at the end; 12-month plan on the website; "monthly until cancelled" made clear (65) | ✅ Built and verified — **`supabase db push` before deploying** |
 | Every happy hour on one screen, each editable; the website shows the real days (66) | ✅ Built and verified — **owner to set the simulators' happy hour days** |
 | Simulator sessions booked for longer, made of the packages (67) | ✅ Built and verified — **`supabase db push` before deploying** |
+| Gift cards: sold online, posted, tracked; bulk codes (70) | ✅ Built and verified — **`supabase db push` before deploying**; needs `AUSPOST_API_KEY` |
+| Events / Tournaments page, interest, winners; happy hour off the front page (71) | ✅ Built and verified — **`supabase db push` before deploying**; **photos to upload** ([72](build/72-website-update-checks.md)) |
+| Free hours without a membership, "Hours to give" (75) | ✅ Built and verified |
 | Real emails (Resend) | ✅ Built (7b); needs a verified domain to switch on |
 | Deploy configuration + go-live runbook (7a) | ✅ Built and verified |
 | Deploy itself (Vercel + hosted Supabase) | 🚧 **Deployed by the owner.** API `raceground-api.vercel.app`, site `raceground-booking.eatzyeats.com`, POS `raceground-pos.eatzyeats.com`. The owner has applied the Phase 8 migrations; the live site now shows the new hours, prices, tiers and experiences. **Before deploying 8i–8p, run `supabase db push` first** — the new API reads the games, member-price and tile tables and the arrive-early setting. See [build/35](build/35-game-track-car.md) and [build/39](build/39-home-tiles.md). |
@@ -154,6 +157,13 @@ Everything that was planned, decided and built, one file per step so each can be
 | 67 | A simulator session booked for longer, made of the packages | [build/67-longer-simulator-sessions.md](build/67-longer-simulator-sessions.md) |
 | 68 | Free races per tier built then reverted; a fresh database's extendable packages | [build/68-free-races-reverted.md](build/68-free-races-reverted.md) |
 | 69 | A percentage referral code can be 100% off | [build/69-full-percent-referral.md](build/69-full-percent-referral.md) |
+| 70 | Gift cards, postage and tracking, bulk codes | [build/70-gift-cards.md](build/70-gift-cards.md) |
+| 71 | Events / Tournaments page, winners, front page | [build/71-events-winners.md](build/71-events-winners.md) |
+| 72 | Checks for the website update | [build/72-website-update-checks.md](build/72-website-update-checks.md) |
+| 73 | A late tournament payment's refund can no longer be lost | [build/73-tournament-late-payment-refund.md](build/73-tournament-late-payment-refund.md) |
+| 74 | Failed emails are tried again; reminders can't run out of time unnoticed | [build/74-email-retries.md](build/74-email-retries.md) |
+| 75 | Free hours without a membership | [build/75-hours-only-members.md](build/75-hours-only-members.md) |
+| 76 | Go-live of steps 70–75 | [build/76-go-live-website-update.md](build/76-go-live-website-update.md) |
 
 ## Decisions
 
@@ -167,6 +177,8 @@ Everything that was planned, decided and built, one file per step so each can be
 | [06 — 2026-09-15](decisions/06-2026-09-15-booking-site-accounts.md) | D54–D57: daily reminders ✅, three Vercel projects, confirmed-email account linking, re-showable member QR |
 | [07 — 2026-09-15](decisions/07-2026-09-15-booking-website.md) | D58–D63: venue details + photos in the back office ✅, lighter public look ✅, join online account-first ✅, memberships paid at the counter ✅, optional reason on complimentary members ✅, 30-minute sessions with free play in sessions ✅ |
 | [16 — 2026-11-05](decisions/16-2026-11-05-happy-hours-longer-sessions.md) | D117–D118: **every happy hour on one screen**, each editable, one edit for every package's Happy Hour; the website shows the real days; **simulator sessions booked for longer**, made of the packages (exact length first, else longest first), each priced at its own start time |
+| [20 — 2026-12-17](decisions/20-2026-12-17-hours-only-members.md) | D131: **free hours without a membership**, given in the back office, kept if they buy a membership later |
+| [19 — 2026-12-15](decisions/19-2026-12-15-website-update-quote.md) | D121–D130: the website update quotation: **printed gift cards** posted with our own tracking link, events and interest, winners, bulk codes, happy hour off the front page, billiards happy hour from 12:00 pm |
 | [18 — 2026-11-29](decisions/18-2026-11-29-full-percent-referral.md) | D120: **a percentage referral code can be 100% off** (supersedes the referral part of D10); happy hour and member percentages still below 100% |
 | [17 — 2026-11-09](decisions/17-2026-11-09-free-races-kept.md) | D119: free play per tier **stays as set in the back office**; the 2 / 4 / 8 change was reverted |
 | [15 — 2026-10-29](decisions/15-2026-10-29-twelve-month-plan-walk-in-packages.md) | D114–D116: **a 12-month membership paid monthly** (12 payments then it stops, the member can't cancel; the card terminal can't do rolling payments, so rolling is by phone QR), **walk-in packages** (30 min / 1 hr / 2 hr, paid up front, priced in the back office, nothing to pay at the end), **or paid at the end** at the price when they started; the 12-month plan on the website; "monthly until cancelled" stated plainly |

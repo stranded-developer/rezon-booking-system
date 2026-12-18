@@ -6,9 +6,9 @@ import { changeMemberTier, setCancelAtPeriodEnd, startMembershipCheckout, type M
 import { getMember, type MemberSummary } from "./lookup.js";
 
 const MEMBER_COLUMNS =
-  "id, member_no, status, tier_id, pending_tier_id, current_period_end, term_ends_at, ended_at, stripe_subscription_id, qr_version, qr_token_hash, tier:membership_tiers!members_tier_id_fkey(id, name, discount_bp, monthly_price_cents, monthly_free_minutes, max_balance_minutes), pending:membership_tiers!members_pending_tier_id_fkey(id, name, monthly_price_cents)" as const;
+  "id, member_no, status, tier_id, pending_tier_id, current_period_end, term_ends_at, ended_at, stripe_subscription_id, qr_version, qr_token_hash, tier:membership_tiers!members_tier_id_fkey(id, name, discount_bp, monthly_price_cents, monthly_free_minutes, max_balance_minutes, hours_only), pending:membership_tiers!members_pending_tier_id_fkey(id, name, monthly_price_cents)" as const;
 
-type TierInfo = { id: string; name: string; discount_bp: number; monthly_price_cents: number; monthly_free_minutes: number; max_balance_minutes: number };
+type TierInfo = { id: string; name: string; discount_bp: number; monthly_price_cents: number; monthly_free_minutes: number; max_balance_minutes: number; hours_only: boolean };
 type MemberRow = {
   id: string;
   member_no: string;
@@ -78,6 +78,7 @@ export async function getAccount(deps: AppDeps, account: AccountIdentity) {
       status: member.status,
       eligible: member.status === "active" || member.status === "cancelling",
       tier: { id: member.tier.id, name: member.tier.name, discountBp: member.tier.discount_bp, monthlyPriceCents: member.tier.monthly_price_cents, monthlyFreeMinutes: member.tier.monthly_free_minutes, maxBalanceMinutes: member.tier.max_balance_minutes },
+      hoursOnly: member.tier.hours_only,
       pendingTier: member.pending && { id: member.pending.id, name: member.pending.name, monthlyPriceCents: member.pending.monthly_price_cents },
       currentPeriodEnd: member.current_period_end,
       termEndsAt: member.term_ends_at,

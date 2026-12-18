@@ -160,8 +160,12 @@ test("a counter member signs up, gets their membership, books with the discount 
   // ── Book with the member discount and free play ───────────────────────────
   await panel.getByRole("button", { name: "1 hour", exact: true }).click();
   await expect(panel.getByText(`${f.counterMember.tierName} member · ${f.counterMember.discountBp / 100}% off`)).toBeVisible();
-  // Members never see the referral field: a membership and a code can't be combined.
+  // A membership and a discount code can't be combined (D9); a member can still be given a gift card (D124).
   await expect(panel.getByLabel("Referral code")).toBeHidden();
+  await panel.getByLabel("Gift card").fill(f.freeCode);
+  await panel.getByRole("button", { name: "Apply" }).click();
+  await expect(panel.getByText(/can't be used with a membership/)).toBeVisible();
+  await panel.getByLabel("Gift card").fill("");
 
   // D63: free play on a booking starts at a whole session — no 15-minute option here.
   const freePlay = panel.getByLabel("Use your free play?");
