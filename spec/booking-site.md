@@ -13,7 +13,7 @@ Public, mobile-first, with a **light look** (D59): light background, RACEGROUND 
 | `/membership` | Tiers, join. Joining online is account first: sign up → confirm email → log in → pay (D60). Guests booking a session never need an account. |
 | `/login`, `/forgot-password`, `/reset-password` | Member auth |
 | `/account` | Member: tier, status, renewal date, balance + ledger, QR, bookings, change tier, manage billing (Stripe Portal). A 12-month plan (D114) shows when its last payment covers until, and has no Cancel button. |
-| `/tournaments`, `/tournaments/[slug]` | Events and tournaments, a page each: sign up, or register interest while details are to come (D127). `/tournaments/[ref]?token` is an entry |
+| `/tournaments`, `/tournaments/[slug]` | Events and tournaments, a page each: sign up, or register interest while details are to come (D127). **Signing up (D133):** a guest gives their full name and email (both required, no phone) and presses *Register* (free) or *Register & pay $X*, which goes straight to Stripe; the terms are accepted by registering (a line under the button, no tick-box). A logged-in member signs up in one press. `/tournaments/[ref]?token` is an entry |
 | `/tournaments/winners` | Every winner, first names only (D128) |
 | `/gift-cards` | Choose a session and quantity, address, postage from Australia Post, pay on Stripe (D121, D123) |
 | `/gift-cards/[ref]` | The order's one link: on its way, then Australia Post's tracking once posted (D125) |

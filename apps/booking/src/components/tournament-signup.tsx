@@ -60,14 +60,14 @@ export function SignUp({ tournament, feeCents }: { tournament: Tournament; feeCe
   const router = useRouter();
   const { session, account, request } = useAccount();
   const member = account?.member?.eligible ? account.member : null;
-  const [customer, setCustomer] = useState({ name: "", email: "", phone: "" });
-  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [customer, setCustomer] = useState({ name: "", email: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   /** A member's percentage applies to the entry fee, exactly as it does to a booking. */
   const total = member ? Math.round((feeCents * (10_000 - member.tier.discountBp)) / 10_000) : feeCents;
-  const contactGiven = session ? true : customer.name.trim() !== "" && (customer.email.trim() !== "" || customer.phone.trim() !== "");
+  // A guest gives their full name and email, then goes straight to payment (or straight in, if free).
+  const contactGiven = session ? true : customer.name.trim() !== "" && /^\S+@\S+\.\S+$/.test(customer.email.trim());
 
   async function signUp() {
     setBusy(true);
@@ -78,13 +78,7 @@ export function SignUp({ tournament, feeCents }: { tournament: Tournament; feeCe
           tournamentId: tournament.id,
           ...(session
             ? {}
-            : {
-                customer: {
-                  name: customer.name.trim(),
-                  ...(customer.email.trim() ? { email: customer.email.trim() } : {}),
-                  ...(customer.phone.trim() ? { phone: customer.phone.trim() } : {}),
-                },
-              }),
+            : { customer: { name: customer.name.trim(), email: customer.email.trim() } }),
           expectedTotalCents: total,
           acceptTerms: true,
         },
@@ -135,14 +129,11 @@ export function SignUp({ tournament, feeCents }: { tournament: Tournament; feeCe
         <Notice>Signing up as {account?.customer.name}.</Notice>
       ) : (
         <>
-          <Field label="Name">
-            <Input autoComplete="name" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
+          <Field label="Full name">
+            <Input required maxLength={100} autoComplete="name" placeholder="Your name" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} />
           </Field>
-          <Field label="Email" hint="For your entry confirmation.">
-            <Input type="email" autoComplete="email" value={customer.email} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} />
-          </Field>
-          <Field label="Phone" hint="Either email or phone is enough.">
-            <Input type="tel" autoComplete="tel" value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} />
+          <Field label="Email address" hint="Your entry confirmation is sent here.">
+            <Input required type="email" autoComplete="email" placeholder="you@example.com" value={customer.email} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} />
           </Field>
           <p className="text-sm text-ink-500">
             Members:{" "}
@@ -154,23 +145,18 @@ export function SignUp({ tournament, feeCents }: { tournament: Tournament; feeCe
         </>
       )}
 
-      <label className="flex items-start gap-3 text-sm">
-        <input type="checkbox" className="mt-1 size-4 accent-[var(--color-flag)]" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} />
-        <span>
-          I accept the{" "}
-          <a href="/terms" className="underline" target="_blank" rel="noreferrer">
-            terms
-          </a>
-          . Entry fees are not refundable once the {tournament.kind} starts.
-        </span>
-      </label>
-
       {error ? <Notice tone="error">{error}</Notice> : null}
-      {!contactGiven ? <p className="text-sm text-ink-500">Add your name and an email or phone number to continue.</p> : null}
-      <Button variant="primary" size="lg" className="w-full" disabled={!contactGiven || !acceptTerms || busy} onClick={() => void signUp()}>
-        {busy ? "One moment…" : total === 0 ? "Confirm my spot" : `Pay ${formatCents(total)}`}
+      <Button variant="primary" size="lg" className="w-full" disabled={!contactGiven || busy} onClick={() => void signUp()}>
+        {busy ? "One moment…" : total === 0 ? "Register" : `Register & pay ${formatCents(total)}`}
       </Button>
-      {total > 0 ? <p className="text-xs text-ink-500">You&apos;ll pay securely on Stripe. We never see your card details.</p> : null}
+      <p className="text-xs text-ink-500">
+        {total > 0 ? "You'll go straight to Stripe to pay securely; we never see your card details. " : ""}
+        By registering you accept the{" "}
+        <a href="/terms" className="underline" target="_blank" rel="noreferrer">
+          terms
+        </a>
+        . Entry fees are not refundable once the {tournament.kind} starts.
+      </p>
     </div>
   );
 }

@@ -7,6 +7,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { loadFixture, localSupabase } from "./fixture";
+import { payWithTestCard } from "./stripe";
 
 const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/screens/${name}.png`, fullPage: true });
 
@@ -149,14 +150,14 @@ test("a guest signs up for a free tournament and gets an entry code", async ({ p
 
   await openEvent(page, freeName);
   await expect(page.getByText("Alexandria, Sydney")).toBeVisible();
-  await page.getByRole("textbox", { name: "Name", exact: true }).fill(`E2E Entrant ${run}`);
-  await page.getByRole("textbox", { name: /^Email/ }).fill(`e2e-entrant-${run}@raceground.test`);
-  await shot(page, "web-11b-tournament");
-
-  const confirm = page.getByRole("button", { name: "Confirm my spot" });
-  await expect(confirm).toBeDisabled(); // the terms have to be accepted first
-  await page.getByRole("checkbox").check();
+  // Full name and email, then straight in: nothing else to tick.
+  const confirm = page.getByRole("button", { name: "Register", exact: true });
+  await page.getByLabel("Full name").fill(`E2E Entrant ${run}`);
+  await page.getByLabel("Email address").fill("not-an-email");
+  await expect(confirm).toBeDisabled();
+  await page.getByLabel("Email address").fill(`e2e-entrant-${run}@raceground.test`);
   await expect(confirm).toBeEnabled();
+  await shot(page, "web-11b-tournament");
   await confirm.click();
 
   await page.waitForURL(/\/tournaments\/[A-Z0-9]{6}\?token=/);
@@ -171,18 +172,35 @@ test("a guest signs up for a free tournament and gets an entry code", async ({ p
   await expect(page.getByRole("article").filter({ hasText: freeName })).toContainText("7 spots left", { timeout: 20_000 });
 });
 
+test("a guest gives their name and email, then goes straight to payment", async ({ page }) => {
+  test.skip(process.env.E2E_STRIPE !== "1", "Set E2E_STRIPE=1 and run `stripe listen` to pay in the Stripe sandbox");
+  test.setTimeout(180_000);
+  await openEvent(page, paidName);
+  await page.getByLabel("Full name").fill(`E2E Payer ${run}`);
+  await page.getByLabel("Email address").fill(`e2e-payer-${run}@raceground.test`);
+  await page.getByRole("button", { name: "Register & pay $25.00" }).click();
+
+  await page.waitForURL(/checkout\.stripe\.com/, { timeout: 60_000 });
+  await expect(page.getByText(paidName).first()).toBeVisible({ timeout: 30_000 });
+  await payWithTestCard(page, `E2E Payer ${run}`);
+
+  await page.waitForURL(/\/tournaments\/[A-Z0-9]{6}\?token=/, { timeout: 90_000 });
+  await expect(page.getByText(/You're in/)).toBeVisible({ timeout: 60_000 });
+  const { data } = await db.from("tournament_entries").select("status, customers!inner(email)").eq("customers.email", `e2e-payer-${run}@raceground.test`);
+  expect(data).toEqual([expect.objectContaining({ status: "confirmed" })]);
+});
+
 test("a tournament with one spot fills up and says so", async ({ page }) => {
   await openEvent(page, soloName);
   await expect(page.getByText("1 spot left")).toBeVisible();
-  await page.getByRole("textbox", { name: "Name", exact: true }).fill(`E2E Only ${run}`);
-  await page.getByRole("textbox", { name: /^Email/ }).fill(`e2e-only-${run}@raceground.test`);
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", { name: "Confirm my spot" }).click();
+  await page.getByLabel("Full name").fill(`E2E Only ${run}`);
+  await page.getByLabel("Email address").fill(`e2e-only-${run}@raceground.test`);
+  await page.getByRole("button", { name: "Register", exact: true }).click();
   await page.waitForURL(/\/tournaments\/[A-Z0-9]{6}\?token=/);
 
   await openEvent(page, soloName);
   await expect(page.getByText("This one is full.", { exact: false })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Confirm my spot" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Register", exact: true })).toBeHidden();
 });
 
 test("with details to come, people register their interest (D127)", async ({ page }) => {
@@ -212,7 +230,7 @@ test("winners show on the events page, the full list and their tournament (D128)
   await mine.getByRole("link", { name: pastName }).click();
   await expect(page.getByRole("heading", { name: "That's a wrap" })).toBeVisible();
   await expect(page.getByText("Sam", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Confirm my spot" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Register/ })).toHaveCount(0);
 });
 
 test("a wrong address says so", async ({ page }) => {
