@@ -18,4 +18,4 @@ Run on a separate, throwaway local database, because another project was using t
 2. Set `AUSPOST_API_KEY` on the API project.
 3. Confirm the postcode and the fallback postage (D123).
 
-**On hold (2026-12-16):** checked and ready, but the user wants to schedule the go-live for a later date. Not committed, not pushed, live database unchanged. Order on the day: rerun the checks, mark `20261129000100` as applied, `supabase db push`, then push the code straight after.
+**On hold (2026-12-16), then live on 2026-12-18:** see [step 76](76-go-live-website-update.md).
