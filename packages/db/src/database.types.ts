@@ -66,6 +66,56 @@ export type Database = {
           },
         ]
       }
+      booking_blocks: {
+        Row: {
+          created_at: string
+          day_of_week: number | null
+          end_time: string
+          from_date: string | null
+          id: string
+          note: string | null
+          on_date: string | null
+          resource_type_id: string | null
+          start_time: string
+          until_date: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          day_of_week?: number | null
+          end_time: string
+          from_date?: string | null
+          id?: string
+          note?: string | null
+          on_date?: string | null
+          resource_type_id?: string | null
+          start_time: string
+          until_date?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          day_of_week?: number | null
+          end_time?: string
+          from_date?: string | null
+          id?: string
+          note?: string | null
+          on_date?: string | null
+          resource_type_id?: string | null
+          start_time?: string
+          until_date?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "booking_blocks_resource_type_id_fkey"
+            columns: ["resource_type_id"]
+            isOneToOne: false
+            referencedRelation: "resource_types"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       bookings: {
         Row: {
           cancel_reason: string | null
@@ -2428,6 +2478,35 @@ export type Database = {
       booking_attach_checkout: {
         Args: { p_booking: string; p_checkout_session_id: string }
         Returns: undefined
+      }
+      booking_block_clashes: {
+        Args: never
+        Returns: {
+          block_id: string
+          bookings: number
+        }[]
+      }
+      booking_blocks_on: {
+        Args: { p_date: string; p_resource_type: string }
+        Returns: {
+          created_at: string
+          day_of_week: number | null
+          end_time: string
+          from_date: string | null
+          id: string
+          note: string | null
+          on_date: string | null
+          resource_type_id: string | null
+          start_time: string
+          until_date: string | null
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "booking_blocks"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       booking_cancel: { Args: { p: Json; p_booking: string }; Returns: Json }
       booking_cancel_quote: {

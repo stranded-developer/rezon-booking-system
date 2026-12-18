@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useRef, useState } from "react";
-import { Card, DAY_NAMES, PageHeader, useAction, useApiData } from "@/components/admin/kit";
+import { Badge, Card, DAY_NAMES, PageHeader, useAction, useApiData } from "@/components/admin/kit";
 import { usePos } from "@/components/pos-provider";
 import { Button, ErrorNote, Field, Input } from "@/components/ui";
 import { centsToInput, parseDollars } from "@/lib/format";
@@ -31,6 +31,18 @@ interface Photo {
   url: string;
   caption: string | null;
 }
+interface Block {
+  id: string;
+  resource_type_id: string | null;
+  on_date: string | null;
+  day_of_week: number | null;
+  from_date: string | null;
+  until_date: string | null;
+  start_time: string;
+  end_time: string;
+  note: string | null;
+  upcoming_bookings: number;
+}
 interface Day {
   day_of_week: number;
   open_time: string;
@@ -42,14 +54,19 @@ export default function VenuePage() {
   const settings = useApiData<{ settings: Settings }>("/admin/settings");
   const hours = useApiData<{ days: Day[] }>("/admin/opening-hours");
   const photos = useApiData<{ photos: Photo[] }>("/admin/venue-photos");
+  const blocks = useApiData<{ blocks: Block[] }>("/admin/booking-blocks");
+  const types = useApiData<{ resourceTypes: { id: string; name: string; active: boolean }[] }>("/admin/resource-types");
   return (
     <>
       <PageHeader title="Venue & hours" description="Business details for receipts and tax invoices, opening hours, booking rules, and what the booking website shows." />
-      <ErrorNote error={settings.error ?? hours.error ?? photos.error} />
+      <ErrorNote error={settings.error ?? hours.error ?? photos.error ?? blocks.error ?? types.error} />
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Forms keep their own state after the first load; re-keying on data would remount them and hide "Saved." */}
         {settings.data ? <SettingsForm settings={settings.data.settings} onSaved={settings.reload} /> : null}
         {hours.data ? <HoursForm days={hours.data.days} onSaved={hours.reload} /> : null}
+        {blocks.data && types.data ? (
+          <BlocksCard blocks={blocks.data.blocks} types={types.data.resourceTypes.filter((t) => t.active)} onChanged={blocks.reload} />
+        ) : null}
         {settings.data ? <WebsiteForm settings={settings.data.settings} onSaved={settings.reload} /> : null}
         {photos.data ? <PhotosCard photos={photos.data.photos} onChanged={photos.reload} /> : null}
       </div>
@@ -384,6 +401,163 @@ function HoursForm({ days, onSaved }: { days: Day[]; onSaved: () => void }) {
           Save opening hours
         </Button>
         {done ? <p className="text-sm text-emerald-300">Saved.</p> : null}
+      </div>
+    </Card>
+  );
+}
+
+const FULL_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+/** Today on the venue's clock, as YYYY-MM-DD. */
+const venueToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date());
+const dateText = (d: string) =>
+  new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T00:00:00Z`));
+
+function blockWhen(b: Block): string {
+  if (b.on_date) return dateText(b.on_date);
+  const range = [b.from_date ? `from ${dateText(b.from_date)}` : null, b.until_date ? `until ${dateText(b.until_date)}` : null].filter(Boolean).join(" ");
+  return `Every ${FULL_DAYS[b.day_of_week! - 1]}${range ? ` ${range}` : ""}`;
+}
+
+/** D132: times the booking website doesn't sell. The counter isn't affected. */
+function BlocksCard({ blocks, types, onChanged }: { blocks: Block[]; types: { id: string; name: string }[]; onChanged: () => void }) {
+  const { api } = usePos();
+  const action = useAction();
+  const today = venueToday();
+  const [weekly, setWeekly] = useState(false);
+  const [onDate, setOnDate] = useState(today);
+  const [dayOfWeek, setDayOfWeek] = useState(5);
+  const [fromDate, setFromDate] = useState("");
+  const [untilDate, setUntilDate] = useState("");
+  const [startTime, setStartTime] = useState("12:00");
+  const [endTime, setEndTime] = useState("17:00");
+  const [typeId, setTypeId] = useState("");
+  const [note, setNote] = useState("");
+  const typeName = (id: string | null) => (id ? (types.find((t) => t.id === id)?.name ?? "One kind") : "Everything");
+  const past = (b: Block) => (b.on_date ?? b.until_date ?? "9999-12-31") < today;
+  const sorted = [...blocks].sort((a, b) => Number(past(a)) - Number(past(b)));
+  const select = "h-11 rounded-lg bg-ink-900 px-3 ring-1 ring-ink-700";
+
+  return (
+    <Card title="Closed to online booking">
+      <p className="mb-4 text-sm text-ink-400">
+        Times the booking website won&apos;t sell. Walk-ins at the counter aren&apos;t affected, and bookings already made in that time stay booked.
+      </p>
+      <ul className="mb-5 space-y-2" aria-label="Closed times">
+        {sorted.length === 0 ? <li className="text-sm text-ink-400">Nothing closed. Every open hour can be booked online.</li> : null}
+        {sorted.map((b) => (
+          <li key={b.id} className={`flex items-start justify-between gap-3 rounded-lg bg-ink-900 p-3 ring-1 ring-ink-800 ${past(b) ? "opacity-60" : ""}`}>
+            <div className="space-y-1 text-sm">
+              <p className="font-semibold">
+                {blockWhen(b)} · {b.start_time}–{b.end_time}
+              </p>
+              <p className="text-ink-400">
+                {typeName(b.resource_type_id)}
+                {b.note ? ` · ${b.note}` : ""}
+              </p>
+              {past(b) ? <Badge tone="grey">Past</Badge> : null}
+              {b.upcoming_bookings > 0 ? (
+                <Badge tone="amber">
+                  {b.upcoming_bookings} booking{b.upcoming_bookings === 1 ? "" : "s"} already made in this time
+                </Badge>
+              ) : null}
+            </div>
+            <Button
+              size="sm"
+              disabled={action.busy}
+              aria-label={`Remove ${blockWhen(b)} ${b.start_time}–${b.end_time}`}
+              onClick={() =>
+                void action.run(async () => {
+                  await api(`/admin/booking-blocks/${b.id}`, { method: "DELETE" });
+                  onChanged();
+                })
+              }
+            >
+              Remove
+            </Button>
+          </li>
+        ))}
+      </ul>
+
+      <div className="space-y-3 border-t border-ink-800 pt-4">
+        <div className="flex gap-4 text-sm" role="radiogroup" aria-label="How often">
+          <label className="flex items-center gap-2">
+            <input type="radio" checked={!weekly} onChange={() => setWeekly(false)} /> One day
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" checked={weekly} onChange={() => setWeekly(true)} /> Every week
+          </label>
+        </div>
+        {weekly ? (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label="Day">
+              <select aria-label="Day" value={dayOfWeek} onChange={(e) => setDayOfWeek(Number(e.target.value))} className={select}>
+                {FULL_DAYS.map((d, i) => (
+                  <option key={d} value={i + 1}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="From (optional)">
+              <Input type="date" value={fromDate} min={today} onChange={(e) => setFromDate(e.target.value)} />
+            </Field>
+            <Field label="Until (optional)">
+              <Input type="date" value={untilDate} min={fromDate || today} onChange={(e) => setUntilDate(e.target.value)} />
+            </Field>
+          </div>
+        ) : (
+          <Field label="Date">
+            <Input type="date" value={onDate} min={today} onChange={(e) => setOnDate(e.target.value)} />
+          </Field>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Closed from">
+            <Input type="time" step={1800} value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+          </Field>
+          <Field label="Until" hint="Up to closing, e.g. 24:00 for midnight">
+            <Input type="text" inputMode="numeric" placeholder="17:00" aria-label="Closed until" value={endTime} onChange={(e) => setEndTime(e.target.value.trim())} />
+          </Field>
+        </div>
+        <Field label="What">
+          <select aria-label="What" value={typeId} onChange={(e) => setTypeId(e.target.value)} className={select}>
+            <option value="">Everything</option>
+            {types.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Note for staff (optional)">
+          <Input value={note} maxLength={200} placeholder="e.g. Private event" onChange={(e) => setNote(e.target.value)} />
+        </Field>
+        <ErrorNote error={action.error} />
+        <Button
+          variant="primary"
+          className="w-full"
+          disabled={action.busy || (!weekly && !onDate)}
+          onClick={() =>
+            void action.run(async () => {
+              await api("/admin/booking-blocks", {
+                method: "POST",
+                body: {
+                  resourceTypeId: typeId || null,
+                  onDate: weekly ? null : onDate,
+                  dayOfWeek: weekly ? dayOfWeek : null,
+                  fromDate: weekly ? fromDate || null : null,
+                  untilDate: weekly ? untilDate || null : null,
+                  startTime,
+                  endTime,
+                  note: note.trim() || null,
+                },
+              });
+              setNote("");
+              onChanged();
+            })
+          }
+        >
+          Close this time to online booking
+        </Button>
       </div>
     </Card>
   );

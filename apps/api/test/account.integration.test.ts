@@ -188,6 +188,74 @@ describe("an account with free hours and no membership (D131)", () => {
   });
 });
 
+describe("times closed to online booking (D132)", () => {
+  const MON = "2030-03-11";
+  const blockIds: string[] = [];
+  const block = (over: Record<string, unknown>) =>
+    admin("/booking-blocks", { resourceTypeId: typeId, onDate: null, dayOfWeek: null, fromDate: null, untilDate: null, startTime: "13:00", endTime: "15:00", note: null, ...over });
+  const times = async (date: string) =>
+    ((await api(`/public/availability?type=${typeId}&date=${date}`)).json.slots as { time: string; maxMinutes: number }[]);
+
+  afterAll(async () => {
+    if (blockIds.length) await ctx.db.from("booking_blocks").delete().in("id", blockIds);
+  });
+
+  it("takes a stretch of one day off the website, and the quote refuses it", async () => {
+    const r = await block({ onDate: MON, note: "Private event" });
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    blockIds.push(r.json.block.id);
+
+    // A closed time shows as taken: nothing free on any bay.
+    const slots = await times(MON);
+    for (const t of ["13:00", "13:30", "14:00", "14:30"]) expect(slots.find((s) => s.time === t)?.maxMinutes).toBe(0);
+    expect(slots.find((s) => s.time === "12:00")?.maxMinutes).toBe(60);
+    expect(slots.find((s) => s.time === "15:00")?.maxMinutes).toBeGreaterThan(0);
+
+    for (const [startTime, durationMinutes] of [["14:00", 30], ["12:30", 60]] as const) {
+      const q = await api("/public/quote", { body: request({ date: MON, startTime, durationMinutes }) });
+      expect(q.status).toBe(422);
+      expect(q.json.error.code).toBe("time_blocked");
+    }
+    expect((await api("/public/quote", { body: request({ date: MON, startTime: "12:00", durationMinutes: 60 }) })).status).toBe(200);
+    // The day after is untouched.
+    expect((await times("2030-03-12")).find((s) => s.time === "13:00")?.maxMinutes).toBeGreaterThan(0);
+  });
+
+  it("closes a day every week from a date, and lists both with the note", async () => {
+    const r = await block({ dayOfWeek: 2, fromDate: "2030-03-19", startTime: "10:00", endTime: "24:00" });
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    blockIds.push(r.json.block.id);
+    const open = async (date: string) => (await times(date)).filter((s) => s.maxMinutes > 0);
+    expect(await open("2030-03-19")).toEqual([]);
+    expect(await open("2030-03-26")).toEqual([]);
+    expect((await open("2030-03-12")).length).toBeGreaterThan(0);
+
+    const list = (await call(ctx, "/admin/booking-blocks", { jwt: owner.jwt, operatorToken: ownerOp })).json.blocks;
+    const mine = list.filter((b: { id: string }) => blockIds.includes(b.id));
+    expect(mine).toHaveLength(2);
+    expect(mine[0]).toMatchObject({ on_date: MON, start_time: "13:00", end_time: "15:00", note: "Private event", upcoming_bookings: 0 });
+    expect(mine[1]).toMatchObject({ day_of_week: 2, from_date: "2030-03-19", until_date: null, end_time: "24:00" });
+    const { data: audit } = await ctx.db.from("audit_log").select("action").eq("entity", "booking_blocks").eq("entity_id", blockIds[0]!);
+    expect(audit?.length).toBeGreaterThan(0);
+  });
+
+  it("refuses a muddled request", async () => {
+    expect((await block({ onDate: MON, dayOfWeek: 1 })).status).toBe(422);
+    expect((await block({})).status).toBe(422);
+    expect((await block({ onDate: MON, startTime: "15:00", endTime: "13:00" })).status).toBe(422);
+    expect((await block({ onDate: MON, fromDate: MON })).status).toBe(422);
+  });
+
+  it("opens the time again when removed", async () => {
+    for (const id of blockIds) {
+      const r = await call(ctx, `/admin/booking-blocks/${id}`, { method: "DELETE", jwt: owner.jwt, operatorToken: ownerOp });
+      expect(r.status).toBe(200);
+    }
+    expect((await times(MON)).find((s) => s.time === "13:00")?.maxMinutes).toBeGreaterThan(0);
+    expect((await times("2030-03-19")).filter((s) => s.maxMinutes > 0).length).toBeGreaterThan(0);
+  });
+});
+
 describe("member QR on the account", () => {
   let firstQr: string;
 

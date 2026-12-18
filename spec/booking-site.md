@@ -29,6 +29,7 @@ The timetable is a grid per resource type for a chosen date, with a column per *
 - `start ≥ now + online_cutoff_minutes`
 - `start ≥ open_time` and `end ≤ close_time` on that date, and the day isn't closed
 - no `held` (unexpired), `confirmed` or `arrived` booking overlaps on that resource
+- no **closed time** (`booking_blocks`, D132) for that kind of thing overlaps it. A closed time shows as taken on every resource; the quote and the hold refuse it with `time_blocked`. It only stops online bookings: walk-ins and bookings already made are not affected.
 
 **Walk-ins don't block online availability.** A walk-in has no end time, so staff get the POS alert and must wrap up the walk-in before the booking.
 

@@ -135,6 +135,26 @@ test("a superadmin uses the back office: referral codes, complimentary member, b
   expect(alertAfter!.booking_alert_email).toBe(`alerts-${f.run}@raceground.test`);
   await localSupabase().from("venue_settings").update({ booking_alert_email: alertBefore!.booking_alert_email }).eq("id", 1);
 
+  // D132: close a stretch to online booking, see it listed, then open it again. Far ahead, so the
+  // other tests never meet it.
+  const blocks = page.getByRole("list", { name: "Closed times" });
+  const farDay = new Date(Date.now() + 400 * 86_400_000).toISOString().slice(0, 10);
+  await page.getByRole("radio", { name: "Every week" }).check();
+  await expect(page.getByLabel("Day", { exact: true })).toHaveValue("5");
+  await page.getByRole("radio", { name: "One day" }).check();
+  await page.getByLabel("Date", { exact: true }).fill(farDay);
+  await page.getByLabel("Closed until").fill("17:30");
+  await page.getByLabel("Note for staff (optional)").fill(`E2E private event ${f.run}`);
+  await page.getByRole("button", { name: "Close this time to online booking" }).click();
+  const closed = blocks.getByRole("listitem").filter({ hasText: `E2E private event ${f.run}` });
+  await expect(closed).toContainText("12:00–17:30");
+  await expect(closed).toContainText("Everything");
+  const { data: saved } = await localSupabase().from("booking_blocks").select("on_date, start_time, end_time").eq("note", `E2E private event ${f.run}`).single();
+  expect(saved).toEqual({ on_date: farDay, start_time: "12:00:00", end_time: "17:30:00" });
+  await shot(page, "admin-05a-closed-times");
+  await closed.getByRole("button", { name: /^Remove/ }).click();
+  await expect(closed).toHaveCount(0);
+
   // Booking website details and a photo (D58): saved, shown to the public, then removed.
   await page.getByLabel("Address").fill(`E2E ${f.run} Test St, Sydney NSW 2000`);
   await page.getByLabel("Phone").fill("02 9000 0000");

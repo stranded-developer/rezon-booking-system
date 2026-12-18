@@ -267,6 +267,77 @@ adminConfigRoutes.put("/opening-hours", validate("json", HoursBody), async (c) =
   return c.json({ days: data.map((d) => ({ ...d, open_time: wallTime(d.open_time), close_time: wallTime(d.close_time) })) });
 });
 
+// ── Times closed to online booking (D132) ───────────────────────────────────
+adminConfigRoutes.get("/booking-blocks", async (c) => {
+  const { db } = c.get("deps");
+  const [blocks, clashes] = await Promise.all([
+    db.from("booking_blocks").select("*").order("created_at"),
+    db.rpc("booking_block_clashes"),
+  ]);
+  if (blocks.error) throw mapDbError(blocks.error);
+  if (clashes.error) throw mapDbError(clashes.error);
+  const counts = new Map(clashes.data.map((x) => [x.block_id, x.bookings]));
+  return c.json({
+    blocks: blocks.data.map((b) => ({
+      ...b,
+      start_time: wallTime(b.start_time),
+      end_time: wallTime(b.end_time),
+      upcoming_bookings: counts.get(b.id) ?? 0,
+    })),
+  });
+});
+
+const IsoDate = z.iso.date("Use a date like 2026-12-25");
+const BlockBody = z
+  .object({
+    resourceTypeId: z.uuid().nullable(),
+    onDate: IsoDate.nullable(),
+    dayOfWeek: z.number().int().min(1).max(7).nullable(),
+    fromDate: IsoDate.nullable(),
+    untilDate: IsoDate.nullable(),
+    startTime: WallTime,
+    endTime: WallTime,
+    note: z.string().trim().max(200).transform((v) => v || null).nullable(),
+    reason: Reason,
+  })
+  .refine((b) => (b.onDate === null) !== (b.dayOfWeek === null), "Choose one date, or a day every week")
+  .refine((b) => b.onDate === null || (b.fromDate === null && b.untilDate === null), "From and until are for every week")
+  .refine((b) => b.fromDate === null || b.untilDate === null || b.untilDate >= b.fromDate, "Until must be on or after from")
+  .refine((b) => b.endTime > b.startTime, "The end time must be after the start time");
+
+adminConfigRoutes.post("/booking-blocks", validate("json", BlockBody), async (c) => {
+  const b = c.req.valid("json");
+  const { data, error } = await auditHeaders(
+    c.get("deps").db.from("booking_blocks").insert({
+      resource_type_id: b.resourceTypeId,
+      on_date: b.onDate,
+      day_of_week: b.dayOfWeek,
+      from_date: b.fromDate,
+      until_date: b.untilDate,
+      start_time: b.startTime,
+      end_time: b.endTime,
+      note: b.note,
+    }),
+    c.get("operator").id,
+    b.reason,
+  )
+    .select("*")
+    .single();
+  if (error) throw mapDbError(error);
+  return c.json({ block: { ...data, start_time: wallTime(data.start_time), end_time: wallTime(data.end_time) } }, 201);
+});
+
+adminConfigRoutes.delete("/booking-blocks/:id", validate("param", Id), validate("query", z.object({ reason: Reason })), async (c) => {
+  const { data, error } = await auditHeaders(
+    c.get("deps").db.from("booking_blocks").delete().eq("id", c.req.valid("param").id),
+    c.get("operator").id,
+    c.req.valid("query").reason,
+  ).select("id");
+  if (error) throw mapDbError(error);
+  if (data.length === 0) throw new ApiError(404, "not_found", "That closed time was not found");
+  return c.json({ deleted: true });
+});
+
 // ── Resource types and resources ─────────────────────────────────────────────
 adminConfigRoutes.get("/resource-types", async (c) => {
   const { data, error } = await c.get("deps").db.from("resource_types").select("*, resources(id, label, sort, active)").order("sort");

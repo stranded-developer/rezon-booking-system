@@ -273,6 +273,13 @@ async function busyPeriods(deps: AppDeps, resourceIds: string[], from: number, t
     });
 }
 
+/** D132: the stretches of a local date the back office has closed to online booking, for one kind of thing. */
+async function blockedPeriods(deps: AppDeps, resourceTypeId: string, date: string, tz: string): Promise<{ start: number; end: number }[]> {
+  const { data, error } = await deps.db.rpc("booking_blocks_on", { p_resource_type: resourceTypeId, p_date: date });
+  if (error) throw mapDbError(error);
+  return data.map((b) => ({ start: localToInstant(date, wallTime(b.start_time), tz), end: localToInstant(date, wallTime(b.end_time), tz) }));
+}
+
 /** Longest bookable length (whole sessions) on a resource from `start`, or 0 if it's taken at `start`. */
 function maxMinutesFrom(start: number, closeAt: number, busy: Busy[], sessionMinutes: number): number {
   let limit = closeAt;
@@ -341,6 +348,10 @@ export async function availability(deps: AppDeps, typeIdOrKey: string, date: str
   const closeAt = localToInstant(date, base.close!, tz);
   const earliest = now.getTime() + settings.online_cutoff_minutes * MINUTE_MS;
   const busy = await busyPeriods(deps, resources.map((r) => r.id), openAt, closeAt, now);
+  // D132: a closed stretch is taken on every resource of the kind, so its times aren't offered.
+  for (const b of await blockedPeriods(deps, type.id, date, tz)) {
+    for (const r of resources) busy.push({ resourceId: r.id, ...b });
+  }
   // D99: each start time says whether it is in happy hour, priced by the engine itself.
   const pricingCtx = exp ? null : await loadPricingContext(deps.db, type.id, tz);
   const happyHourAt = (t: number) => (exp ? experienceHappyHour(exp, t, tz) : sessionHappyHour(pricingCtx!, t, requiredMinutes));
@@ -468,6 +479,10 @@ export async function quoteBooking(deps: AppDeps, req: BookingRequest, member: M
   // D110: the quote says so before the hold would.
   if (settings.bookings_open_from && req.date < settings.bookings_open_from) {
     throw new ApiError(422, "not_open_yet", `Bookings start on ${venueText(new Date(localToInstant(settings.bookings_open_from, "12:00", tz)), tz).date}`);
+  }
+  // D132: the quote says so before the hold would (the database refuses it too).
+  if ((await blockedPeriods(deps, type.id, req.date, tz)).some((b) => b.start < endAt && startAt < b.end)) {
+    throw new ApiError(422, "time_blocked", "That time can't be booked online. Please choose another time.");
   }
   // D106: a group is for simulator sessions (experiences); billiards stays one table per booking.
   const partySize = req.partySize ?? 1;

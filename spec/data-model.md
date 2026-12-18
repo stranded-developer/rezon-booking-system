@@ -40,7 +40,16 @@ opening_hours
   open_time     time
   close_time    time      check (close_time > open_time)
   closed        boolean   default false
+
+booking_blocks                    -- times closed to online booking (D132)
+  resource_type_id → resource_types null   -- null = everything
+  on_date      date null          -- one day, or …
+  day_of_week  smallint null 1..7 -- … every week (exactly one of the two)
+  from_date, until_date date null -- every week only; null = no limit
+  start_time, end_time  time      -- end > start, may be 24:00
+  note         text ≤ 200
 ```
+Checked by a `before insert` trigger on `bookings` (status `held`, i.e. every online booking) → `RG:time_blocked`. `booking_blocks_on(type, date)` gives the API a day's blocks; `booking_block_clashes()` counts upcoming bookings inside each. Service role only.
 
 ## Resources and rates
 

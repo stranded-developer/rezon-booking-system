@@ -7,7 +7,7 @@ select tables_are(
   array[
     'venue_settings', 'opening_hours', 'resource_types', 'resources', 'rate_bands', 'happy_hours',
     'staff', 'customers', 'membership_tiers', 'tier_prices', 'members',
-    'referral_codes', 'bookings', 'sessions', 'member_balance_ledger', 'referral_redemptions',
+    'referral_codes', 'booking_blocks', 'bookings', 'sessions', 'member_balance_ledger', 'referral_redemptions',
     'shifts', 'payments', 'refunds', 'cash_movements', 'price_overrides',
     'stripe_events', 'audit_log', 'email_log', 'rate_limits', 'venue_photos',
     'experiences', 'experience_promos', 'tournaments', 'tournament_entries', 'site_events',

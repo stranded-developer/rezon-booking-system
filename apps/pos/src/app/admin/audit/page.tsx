@@ -18,7 +18,7 @@ interface Entry {
   created_at: string;
 }
 
-const ENTITIES = ["", "sessions", "payments", "shifts", "members", "referral_codes", "gift_card_orders", "gift_card_products", "tournaments", "tournament_results", "resource_types", "rate_bands", "happy_hours", "membership_tiers", "opening_hours", "venue_settings", "venue_photos", "staff"];
+const ENTITIES = ["", "sessions", "payments", "shifts", "members", "referral_codes", "gift_card_orders", "gift_card_products", "tournaments", "tournament_results", "resource_types", "rate_bands", "happy_hours", "membership_tiers", "opening_hours", "booking_blocks", "venue_settings", "venue_photos", "staff"];
 
 /** Fields that changed between before and after (ignoring timestamps). */
 function changes(e: Entry): string {
