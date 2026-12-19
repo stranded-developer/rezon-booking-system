@@ -81,6 +81,7 @@ Everything that was planned, decided and built, one file per step so each can be
 | Closing times to online booking, one day or every week (77) | ✅ Built and verified — **live 2026-12-18** |
 | Tournament sign-up: full name, email, straight to payment (78) | ✅ Built and verified |
 | Gift cards with a code of your own (79) | ✅ Built and verified — **live 2026-12-19** |
+| Printed codes become blank gift cards; cards keep their expiry (80) | ✅ Built and verified |
 | Real emails (Resend) | ✅ Built (7b); needs a verified domain to switch on |
 | Deploy configuration + go-live runbook (7a) | ✅ Built and verified |
 | Deploy itself (Vercel + hosted Supabase) | 🚧 **Deployed by the owner.** API `raceground-api.vercel.app`, site `raceground-booking.eatzyeats.com`, POS `raceground-pos.eatzyeats.com`. The owner has applied the Phase 8 migrations; the live site now shows the new hours, prices, tiers and experiences. **Before deploying 8i–8p, run `supabase db push` first** — the new API reads the games, member-price and tile tables and the arrive-early setting. See [build/35](build/35-game-track-car.md) and [build/39](build/39-home-tiles.md). |
@@ -170,6 +171,7 @@ Everything that was planned, decided and built, one file per step so each can be
 | 77 | Closing times to online booking | [build/77-closed-times.md](build/77-closed-times.md) |
 | 78 | Tournament sign-up: full name, email, straight to payment | [build/78-tournament-signup.md](build/78-tournament-signup.md) |
 | 79 | Gift cards with a code of your own | [build/79-custom-gift-card-codes.md](build/79-custom-gift-card-codes.md) |
+| 80 | Printed codes become blank gift cards | [build/80-printed-codes-to-gift-cards.md](build/80-printed-codes-to-gift-cards.md) |
 
 ## Decisions
 
@@ -183,7 +185,7 @@ Everything that was planned, decided and built, one file per step so each can be
 | [06 — 2026-09-15](decisions/06-2026-09-15-booking-site-accounts.md) | D54–D57: daily reminders ✅, three Vercel projects, confirmed-email account linking, re-showable member QR |
 | [07 — 2026-09-15](decisions/07-2026-09-15-booking-website.md) | D58–D63: venue details + photos in the back office ✅, lighter public look ✅, join online account-first ✅, memberships paid at the counter ✅, optional reason on complimentary members ✅, 30-minute sessions with free play in sessions ✅ |
 | [16 — 2026-11-05](decisions/16-2026-11-05-happy-hours-longer-sessions.md) | D117–D118: **every happy hour on one screen**, each editable, one edit for every package's Happy Hour; the website shows the real days; **simulator sessions booked for longer**, made of the packages (exact length first, else longest first), each priced at its own start time |
-| [23 — 2026-12-19](decisions/23-2026-12-19-custom-gift-card-codes.md) | D134: **a gift card can have a code of your own**, e.g. XMAS2026 |
+| [23 — 2026-12-19](decisions/23-2026-12-19-custom-gift-card-codes.md) | D134–D135: **a gift card can have a code of your own**, e.g. XMAS2026; **the printed $58/$93/$116 codes become blank gift cards** |
 | [22 — 2026-12-18](decisions/22-2026-12-18-tournament-signup.md) | D133: **tournament sign-up** is full name and email, then straight to payment |
 | [21 — 2026-12-18](decisions/21-2026-12-18-closed-times.md) | D132: **times closed to online booking**, on one day or every week, from the back office |
 | [20 — 2026-12-17](decisions/20-2026-12-17-hours-only-members.md) | D131: **free hours without a membership**, given in the back office, kept if they buy a membership later |
