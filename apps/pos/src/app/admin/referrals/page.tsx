@@ -20,6 +20,7 @@ interface Code {
   kind: "referral" | "gift_card";
   gift_minutes: number | null;
   activated_at: string | null;
+  gift_order_id: string | null;
   /** Not on a code that was only just made. */
   gift_order?: string | null;
   creator: string | null;
@@ -38,7 +39,7 @@ function statusOf(c: Code): { label: string; tone: "green" | "grey" | "amber" | 
   if (c.usable) return { label: "Usable", tone: "green" };
   if (!c.active) return { label: "Off", tone: "grey" };
   if (c.uses_count >= c.max_uses) return { label: c.kind === "gift_card" ? "Used" : "Used up", tone: "amber" };
-  if (c.kind === "gift_card" && !c.activated_at) return { label: "Blank, not sold", tone: "blue" };
+  if (c.kind === "gift_card" && !c.activated_at) return { label: "Blank", tone: "blue" };
   return { label: "Expired", tone: "red" };
 }
 
@@ -300,7 +301,7 @@ function EditDialog({ code, onClose, onSaved }: { code: Code; onClose: () => voi
       <div className="space-y-4">
         <p className="text-sm text-ink-400">
           {code.kind === "gift_card"
-            ? `${code.gift_minutes} minute gift card. ${code.uses_count > 0 ? "It has been used." : code.activated_at ? "Posted and not used yet." : "Blank: it starts working when it's scanned into an order."}`
+            ? `${code.gift_minutes} minute gift card. ${code.uses_count > 0 ? "It has been used." : code.activated_at ? (code.gift_order_id ? "Posted and not used yet." : "Switched on by hand, not used yet.") : "Blank: it works once it's packed into an order, or switched on here with a reason (logged). Turn on / Turn off only blocks or unblocks it."}`
             : `Used ${code.uses_count} of ${code.max_uses} times.`}
         </p>
         {code.kind === "referral" ? (
@@ -322,6 +323,21 @@ function EditDialog({ code, onClose, onSaved }: { code: Code; onClose: () => voi
                 Remove expiry
               </Button>
             </>
+          ) : null}
+          {code.kind === "gift_card" && code.active && !code.activated_at && code.uses_count === 0 ? (
+            <Button
+              variant="primary"
+              disabled={action.busy || reason.trim().length < 3}
+              title="Write a reason first"
+              onClick={() =>
+                void action.run(async () => {
+                  await api("/admin/gift-cards/switch-on", { body: { code: code.code, reason: reason.trim() } });
+                  onSaved();
+                })
+              }
+            >
+              Switch on
+            </Button>
           ) : null}
           <Button variant={code.active ? "danger" : "secondary"} disabled={action.busy} onClick={() => void save({ active: !code.active })}>
             {code.active ? "Turn off" : "Turn on"}

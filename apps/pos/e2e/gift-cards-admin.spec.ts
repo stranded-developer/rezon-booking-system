@@ -63,11 +63,11 @@ test("print a batch, post an order, and set the price", async ({ page }) => {
   expect(csv).toHaveLength(101);
   expect(csv[0]).toBe("Code,Worth,Barcode / QR text,Uses,Used,Status,Expires,Gift card order");
   const code = csv[1]!.split(",")[0]!;
-  expect(csv[1]).toBe(`${code},60 min gift card,rg:r:${code},1,0,"Blank, not sold",,`);
+  expect(csv[1]).toBe(`${code},60 min gift card,rg:r:${code},1,0,Blank,,`);
   expect(new Set(csv.slice(1).map((l) => l.split(",")[0])).size).toBe(100);
   await page.keyboard.press("Escape");
   await page.getByLabel("Find a code").fill(code);
-  await expect(page.getByRole("row", { name: new RegExp(code) })).toContainText("Blank, not sold");
+  await expect(page.getByRole("row", { name: new RegExp(code) })).toContainText("Blank");
   await shot(page, "pos-31-codes");
 
   // ── Pack and post: scan the card, then the label ──────────────────────────
@@ -115,4 +115,39 @@ test("print a batch, post an order, and set the price", async ({ page }) => {
   } finally {
     await db.from("gift_card_products").update({ price_cents: product.price_cents, follow_session_price: product.follow_session_price }).eq("id", product.id);
   }
+});
+
+test("a cashier switches a blank card on at the till, with a reason (D136)", async ({ page }) => {
+  const db = localSupabase();
+  const f = loadFixture();
+  const { data: product } = await db.from("gift_card_products").select("id").eq("minutes", 60).single();
+  const code = `TILL-${f.run}`.toUpperCase();
+  const made = await db.from("referral_codes").insert({ code, kind: "gift_card", gift_product_id: product!.id, gift_minutes: 60, discount_type: "percent", discount_value: 10000, max_uses: 1 }).select("id").single();
+  if (made.error) throw made.error;
+
+  await page.goto("/");
+  await page.getByLabel("Staff email").fill(f.cashier.email);
+  await page.getByLabel("Password").fill(f.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: new RegExp(f.cashier.name) }).click();
+  for (const digit of f.cashier.pin) await page.keyboard.press(digit);
+
+  await page.getByRole("button", { name: "Gift card", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Card code").fill(`rg:r:${code}`);
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByTestId("card-state")).toContainText("Blank 1 hour gift card");
+  const on = dialog.getByRole("button", { name: "Switch on" });
+  await expect(on).toBeDisabled();
+  await dialog.getByPlaceholder("e.g. Sold at counter, cash").fill("Prize for the quiz night");
+  await shot(page, "pos-36-switch-on");
+  await on.click();
+  await expect(dialog.getByTestId("card-state")).toContainText("Ready to use");
+  await expect(on).toBeHidden();
+  await shot(page, "pos-37-switched-on");
+
+  const { data: card } = await db.from("referral_codes").select("activated_at, activated_by, gift_order_id").eq("id", made.data.id).single();
+  expect(card).toMatchObject({ activated_by: f.cashier.id, gift_order_id: null });
+  const { data: log } = await db.from("audit_log").select("actor_staff_id, reason").eq("action", "gift_card.switched_on").eq("entity_id", made.data.id);
+  expect(log).toEqual([{ actor_staff_id: f.cashier.id, reason: "Prize for the quiz night" }]);
 });

@@ -324,6 +324,61 @@ describe("a gift card with a code of your own (D134)", () => {
   });
 });
 
+describe("a card switched on by hand (D136)", () => {
+  const switchOn = (code: string, reason: string) => staff("/admin/gift-cards/switch-on", { body: { code, reason } });
+
+  it("a cashier can do it, with a reason, and it is logged", async () => {
+    const cashier = await makeStaff(ctx, "cashier", "8642", "gift-cashier");
+    const token = await operatorToken(ctx, cashier);
+    const [code] = await blankCards(60, 1);
+    const ask = (reason: string) => call(ctx, "/pos/gift-cards/switch-on", { jwt: cashier.jwt, operatorToken: token, body: { code: `rg:r:${code}`, reason } });
+    expect((await ask(" ")).status).toBe(422);
+    const r = await ask("Prize for the quiz night");
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect(r.json.card).toMatchObject({ code, minutes: 60 });
+
+    const { data: row } = await ctx.db.from("referral_codes").select("id, activated_by, gift_order_id").eq("code", code!).single();
+    expect(row).toMatchObject({ activated_by: cashier.id, gift_order_id: null });
+    const { data: log } = await ctx.db.from("audit_log").select("actor_staff_id, reason").eq("action", "gift_card.switched_on").eq("entity_id", row!.id);
+    expect(log).toEqual([{ actor_staff_id: cashier.id, reason: "Prize for the quiz night" }]);
+    expect((await ask("Once more")).json.error.code).toBe("already_on");
+    // The back office's own route is for the owner only.
+    expect((await call(ctx, "/admin/gift-cards/switch-on", { jwt: cashier.jwt, operatorToken: token, body: { code, reason: "Not allowed" } })).status).toBe(403);
+  });
+
+  it("then books a session online without any order, once", async () => {
+    const [code] = await blankCards(60, 1);
+    expect((await switchOn(code!, "Sold at the counter")).status).toBe(200);
+    ctx.clock.set(NOW);
+    const body = { experienceKey: "double_race", date: DAY, startTime: "20:00", referralCode: code };
+    const hold = await api("/bookings/hold", { body: { ...body, customer: { name: "Max Racer", email: `on-${run}@raceground.test` }, expectedTotalCents: 0, acceptTerms: true } });
+    expect(hold.json.status, JSON.stringify(hold.json)).toBe("confirmed");
+    expect((await api("/public/referral/check", { body: { code } })).json).toMatchObject({ valid: false, reason: "used_up" });
+    ctx.clock.real();
+  });
+
+  it("can still be packed, next to a blank one; the buyer's email lists both codes", async () => {
+    const [on, blank] = await blankCards(60, 2);
+    await switchOn(on!, "Switched on early");
+    const before = (await ctx.db.from("referral_codes").select("activated_at, valid_until").eq("code", on!).single()).data!;
+    const order = await buy([{ productId: product(60).id, quantity: 2 }]);
+    await deliver("checkout.session.completed", order.orderId, order.totalCents);
+    const r = await staff(`/admin/gift-orders/${order.orderId}/post`, { body: { codes: [on, blank], trackingNumber: "2ABC123456703" } });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect((await ctx.db.from("referral_codes").select("activated_at, valid_until").eq("code", on!).single()).data).toEqual(before);
+    const text = ctx.email.outbox.find((m) => m.entityId === `${order.orderId}:posted`)!.text;
+    expect(text).toContain(`- 1 hour session: code ${on}, valid until `);
+    expect(text).toContain(`- 1 hour session: code ${blank}, valid until `);
+    expect((await api("/public/referral/check", { body: { code: blank } })).json.valid).toBe(true);
+  });
+
+  it("refuses an ordinary referral code and one that doesn't exist", async () => {
+    const promo = (await ctx.db.from("referral_codes").insert({ discount_type: "percent", discount_value: 1000, max_uses: 1 }).select("code").single()).data!.code as string;
+    expect((await switchOn(promo, "Try it")).json.error.code).toBe("not_gift_card");
+    expect((await switchOn("NOPE-NOPE", "Try it")).status).toBe(404);
+  });
+});
+
 describe("an order that isn't finished", () => {
   it("is refunded in full before it's posted", async () => {
     const order = await buy([{ productId: product(120).id, quantity: 1 }]);

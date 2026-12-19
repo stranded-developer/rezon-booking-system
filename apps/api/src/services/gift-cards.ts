@@ -256,6 +256,19 @@ export async function listGiftOrders(deps: AppDeps, show: "to_post" | "all") {
   );
 }
 
+/** "1 hour", "1.5 hours", "2 hours". */
+function sessionLength(minutes: number): string {
+  const hours = minutes / 60;
+  return hours === 1 ? "1 hour" : `${Number.isInteger(hours) ? hours : hours.toFixed(1).replace(/\.0$/, "")} hours`;
+}
+
+/** D136: switch a blank card on by hand (sold at the counter, a prize). Logged with who and why; no payment here. */
+export async function switchOnGiftCard(deps: AppDeps, staffId: string, code: string, reason: string) {
+  const { data, error } = await deps.db.rpc("gift_card_switch_on", { p_code: code, p_staff: staffId, p_reason: reason, p_now: deps.clock.now().toISOString() });
+  if (error) throw mapDbError(error);
+  return { code: data.code, minutes: data.gift_minutes, validUntil: data.valid_until };
+}
+
 /** Pack the cards scanned into the order and record its label: the cards start working, the customer is told. */
 export async function postGiftOrder(deps: AppDeps, staffId: string, orderId: string, input: { codes: string[]; trackingNumber: string }) {
   const { data, error } = await deps.db.rpc("gift_order_post", {
@@ -265,11 +278,18 @@ export async function postGiftOrder(deps: AppDeps, staffId: string, orderId: str
   });
   if (error) throw mapDbError(error);
   const order = await orderById(deps, orderId);
+  // D136: the cards themselves, so the buyer has the codes even if the parcel goes astray.
+  const { data: cards, error: cardsError } = await deps.db.from("referral_codes").select("code, gift_minutes, valid_until").eq("gift_order_id", orderId).order("gift_minutes").order("code");
+  if (cardsError) throw mapDbError(cardsError);
+  const tz = (await loadSettings(deps.db)).timezone;
+  const until = (iso: string | null) =>
+    iso ? `, valid until ${new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: tz }).format(new Date(iso))}` : "";
+  const cardLines = cards.map((c) => `- ${sessionLength(c.gift_minutes!)} session: code ${c.code}${until(c.valid_until)}`).join("\n");
   await deps.email.send({
     template: "gift_order_posted",
     to: order.buyer_email,
     subject: `Racegrounds: your gift card has been posted (${order.ref})`,
-    text: `Hi ${order.buyer_name},\n\nYour gift card order ${order.ref} has been posted to ${order.recipient_name} in ${order.suburb} ${order.state}.\n\nFollow it with Australia Post: ${trackingUrl(order.tracking_number!)}\nTracking can take up to a day to start showing after the parcel is dropped off. The tracking link in your order email works too.\n\nRacegrounds`,
+    text: `Hi ${order.buyer_name},\n\nYour gift card order ${order.ref} has been posted to ${order.recipient_name} in ${order.suburb} ${order.state}.\n\nThe cards in it:\n${cardLines}\n\nFollow it with Australia Post: ${trackingUrl(order.tracking_number!)}\nTracking can take up to a day to start showing after the parcel is dropped off. The tracking link in your order email works too.\n\nRacegrounds`,
     entity: "gift_card_orders",
     entityId: `${order.id}:posted`,
   });

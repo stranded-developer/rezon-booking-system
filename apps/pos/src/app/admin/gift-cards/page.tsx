@@ -258,7 +258,7 @@ function PostDialog({ order, onClose, onPosted }: { order: Order; onClose: () =>
         >
           Mark as posted
         </Button>
-        <p className="text-xs text-ink-400">The cards start working now, for three years. {order.buyer_name} is emailed, and their order link opens Australia Post&apos;s tracking.</p>
+        <p className="text-xs text-ink-400">Blank cards start working now; a card already switched on stays as it is. {order.buyer_name} is emailed the card codes, and their order link opens Australia Post&apos;s tracking.</p>
       </div>
     </Modal>
   );

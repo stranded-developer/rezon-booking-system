@@ -1401,6 +1401,7 @@ export type Database = {
       referral_codes: {
         Row: {
           activated_at: string | null
+          activated_by: string | null
           active: boolean
           code: string
           created_at: string
@@ -1419,6 +1420,7 @@ export type Database = {
         }
         Insert: {
           activated_at?: string | null
+          activated_by?: string | null
           active?: boolean
           code?: string
           created_at?: string
@@ -1437,6 +1439,7 @@ export type Database = {
         }
         Update: {
           activated_at?: string | null
+          activated_by?: string | null
           active?: boolean
           code?: string
           created_at?: string
@@ -1454,6 +1457,13 @@ export type Database = {
           valid_until?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "referral_codes_activated_by_fkey"
+            columns: ["activated_by"]
+            isOneToOne: false
+            referencedRelation: "staff"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "referral_codes_created_by_fkey"
             columns: ["created_by"]
@@ -2556,6 +2566,39 @@ export type Database = {
       expire_stale_tournament_holds: {
         Args: { p_now?: string }
         Returns: number
+      }
+      gift_card_switch_on: {
+        Args: {
+          p_code: string
+          p_now?: string
+          p_reason: string
+          p_staff: string
+        }
+        Returns: {
+          activated_at: string | null
+          activated_by: string | null
+          active: boolean
+          code: string
+          created_at: string
+          created_by: string | null
+          discount_type: string
+          discount_value: number
+          gift_minutes: number | null
+          gift_order_id: string | null
+          gift_product_id: string | null
+          id: string
+          kind: string
+          max_uses: number
+          updated_at: string
+          uses_count: number
+          valid_until: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "referral_codes"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       gift_order_attach_checkout: {
         Args: { p_checkout_session_id: string; p_order: string }

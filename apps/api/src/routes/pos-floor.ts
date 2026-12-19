@@ -7,6 +7,7 @@ import { requireOperator } from "../middleware/auth.js";
 import { issueFirstCard, MEMBERSHIP_PLANS, sellMembershipAtCounter, startMembershipCheckout } from "../services/billing.js";
 import { buildReceipt, closeSession, quoteClose } from "../services/charge.js";
 import { getFloor, todaysBookings } from "../services/floor.js";
+import { switchOnGiftCard } from "../services/gift-cards.js";
 import { counterPackages, openPackage, quotePackage } from "../services/packages.js";
 import { findMemberByQr, getMember, getReferral, searchMembers } from "../services/lookup.js";
 import { shiftReport } from "../services/shift-report.js";
@@ -128,6 +129,13 @@ posOpsRoutes.get("/referrals/:code", validate("param", z.object({ code: z.string
   const { db, clock } = c.get("deps");
   return c.json({ referral: await getReferral(db, c.req.valid("param").code, clock.now()) });
 });
+
+// D136: any staff member can switch a gift card on by hand, with a reason; it is logged.
+posOpsRoutes.post(
+  "/gift-cards/switch-on",
+  validate("json", z.object({ code: z.string().trim().min(1).max(40), reason: z.string().trim().min(3).max(300) })),
+  async (c) => c.json({ card: await switchOnGiftCard(c.get("deps"), c.get("operator").id, c.req.valid("json").code, c.req.valid("json").reason) }),
+);
 
 // ── Sessions ─────────────────────────────────────────────────────────────────
 posOpsRoutes.post("/sessions", validate("json", z.object({ resourceId: z.uuid() })), async (c) => {

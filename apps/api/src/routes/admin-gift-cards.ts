@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../context.js";
 import { ApiError, mapDbError } from "../errors.js";
 import { auditHeaders } from "../lib/audit-headers.js";
-import { cancelGiftOrder, listGiftCards, listGiftOrders, postGiftOrder, setGiftOrderTracking } from "../services/gift-cards.js";
+import { cancelGiftOrder, listGiftCards, listGiftOrders, postGiftOrder, setGiftOrderTracking, switchOnGiftCard } from "../services/gift-cards.js";
 import { validate } from "../validate.js";
 
 /** Gift cards: what is on sale, and orders to pack and post (D121–D125). Mounted inside adminRoutes. */
@@ -62,6 +62,11 @@ adminGiftCardRoutes.patch("/gift-orders/:id/tracking", validate("param", Id), va
   const b = c.req.valid("json");
   await setGiftOrderTracking(c.get("deps"), c.get("operator").id, c.req.valid("param").id, b.trackingNumber, b.reason);
   return c.json({ ok: true });
+});
+
+adminGiftCardRoutes.post("/gift-cards/switch-on", validate("json", z.object({ code: z.string().trim().min(1).max(40), reason: Reason })), async (c) => {
+  const b = c.req.valid("json");
+  return c.json({ card: await switchOnGiftCard(c.get("deps"), c.get("operator").id, b.code, b.reason) });
 });
 
 adminGiftCardRoutes.post("/gift-orders/:id/refund", validate("param", Id), validate("json", z.object({ reason: Reason })), async (c) =>

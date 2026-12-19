@@ -233,7 +233,7 @@ referral_codes
   valid_until     timestamptz null
   active, created_by → staff
   kind            text check in ('referral','gift_card')      -- D121
-  gift_product_id, gift_minutes, gift_order_id, activated_at   -- gift cards only; blank until posted
+  gift_product_id, gift_minutes, gift_order_id, activated_at, activated_by   -- gift cards only; blank until posted or switched on by hand (D136)
 
 referral_redemptions
   code_id → referral_codes
@@ -259,7 +259,7 @@ gift_card_order_items   order_id, product_id, name, minutes, quantity, unit_pric
 venue_settings          + gift_sender_postcode, gift_fallback_shipping_cents (D123)
 ```
 
-- A gift card is a `referral_codes` row: 100% off, one use, inactive until `gift_order_post` packs it into a paid order; then valid for 3 years.
+- A gift card is a `referral_codes` row: 100% off, one use, inactive until `gift_order_post` packs it into a paid order or `gift_card_switch_on` switches it on by hand (D136, reason logged); then valid until its own date, or 3 years without one.
 - Triggers on `bookings` and `sessions` allow a card only on its resource type, for one person, up to its minutes, and give it back when the booking is cancelled or the session voided.
 - `gift_order_create / attach_checkout / confirm / release / post / set_tracking / cancel` are service role only. A payment that arrives after the checkout expired still makes the order.
 

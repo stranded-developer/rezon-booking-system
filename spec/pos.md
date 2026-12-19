@@ -121,3 +121,7 @@ Superadmin only.
 - **Stripe payments:** the refund is made through the Stripe API.
 
 All refunds need a reason and are audited.
+
+## Gift card button (D136)
+
+Any staff member can look up a card by scanning or typing it, and switch on a blank one with a reason (logged with their name). It takes no payment.

@@ -12,4 +12,4 @@
 
 - turbo typecheck, lint, tests: 11 successful (API 344, pricing 134). Database: 26 files, 673 tests, PASS.
 - API: 2 new tests (made in capitals, duplicate refused with the message, bad formats refused, posted with an order, then usable).
-- Pushed at the user's request ("push immediately") before the back office browser tests finished; their result is added below.
+- Pushed at the user's request ("push immediately") before the back office browser tests finished; they passed afterwards (2 passed).
