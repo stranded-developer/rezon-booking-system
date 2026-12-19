@@ -54,7 +54,7 @@ adminGiftCardRoutes.get("/gift-orders", validate("query", z.object({ show: z.enu
 adminGiftCardRoutes.post(
   "/gift-orders/:id/post",
   validate("param", Id),
-  validate("json", z.object({ codes: z.array(z.string().trim().min(6).max(40)).min(1).max(50), trackingNumber: Scan })),
+  validate("json", z.object({ codes: z.array(z.string().trim().min(4).max(40)).min(1).max(50), trackingNumber: Scan })),
   async (c) => c.json({ result: await postGiftOrder(c.get("deps"), c.get("operator").id, c.req.valid("param").id, c.req.valid("json")) }),
 );
 

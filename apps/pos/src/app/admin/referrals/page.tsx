@@ -166,8 +166,12 @@ function GenerateGiftCardsDialog({ onClose, onCreated }: { onClose: () => void; 
   const products = useApiData<{ products: { id: string; name: string; minutes: number }[] }>("/admin/gift-cards");
   const [productId, setProductId] = useState<string | null>(null);
   const [count, setCount] = useState("100");
+  const [ownCode, setOwnCode] = useState("");
   const [created, setCreated] = useState<Code[] | null>(null);
-  const n = /^\d+$/.test(count) ? Number(count) : 0;
+  // D134: a code of your own makes exactly one card.
+  const custom = ownCode.trim().toUpperCase();
+  const customOk = /^[A-Z0-9][A-Z0-9-]{2,18}[A-Z0-9]$/.test(custom);
+  const n = custom ? 1 : /^\d+$/.test(count) ? Number(count) : 0;
 
   if (created) return <CreatedCodes codes={created} name="gift-cards" onClose={onClose} />;
   return (
@@ -181,22 +185,27 @@ function GenerateGiftCardsDialog({ onClose, onCreated }: { onClose: () => void; 
             </Button>
           ))}
         </div>
-        <Field label="How many cards" hint={`Up to ${MAX_BATCH} at a time. Each works once.`}>
-          <Input inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value)} />
+        <Field label="Your own code (optional)" hint="For one special card, e.g. XMAS2026: 4 to 20 letters, numbers or dashes. Leave empty for random codes.">
+          <Input value={ownCode} maxLength={20} placeholder="e.g. XMAS2026" onChange={(e) => setOwnCode(e.target.value.toUpperCase())} />
         </Field>
-        <ErrorNote error={action.error ?? products.error} />
+        {custom ? null : (
+          <Field label="How many cards" hint={`Up to ${MAX_BATCH} at a time. Each works once.`}>
+            <Input inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value)} />
+          </Field>
+        )}
+        <ErrorNote error={action.error ?? products.error ?? (custom && !customOk ? "Use 4 to 20 letters, numbers or dashes" : null)} />
         <Button
           variant="primary"
           className="w-full"
-          disabled={action.busy || !productId || n < 1 || n > MAX_BATCH}
+          disabled={action.busy || !productId || n < 1 || n > MAX_BATCH || (custom !== "" && !customOk)}
           onClick={() =>
             void action.run(async () => {
-              setCreated((await api<{ codes: Code[] }>("/admin/referral-codes/gift-cards", { body: { productId, count: n } })).codes);
+              setCreated((await api<{ codes: Code[] }>("/admin/referral-codes/gift-cards", { body: { productId, count: n, ...(custom ? { code: custom } : {}) } })).codes);
               onCreated();
             })
           }
         >
-          Generate {n > 0 ? n : ""} gift card{n === 1 ? "" : "s"}
+          {custom ? `Make gift card ${custom}` : `Generate ${n > 0 ? n : ""} gift card${n === 1 ? "" : "s"}`}
         </Button>
       </div>
     </Modal>

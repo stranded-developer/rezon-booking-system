@@ -236,18 +236,35 @@ adminMemberRoutes.post(
 /** Blank gift cards to print (D121): they do nothing until staff post them with an order. */
 adminMemberRoutes.post(
   "/referral-codes/gift-cards",
-  validate("json", z.object({ productId: z.uuid(), count: z.number().int().min(1).max(MAX_BATCH), reason: z.string().trim().max(300).optional() })),
+  validate(
+    "json",
+    z.object({
+      productId: z.uuid(),
+      count: z.number().int().min(1).max(MAX_BATCH),
+      // D134: one card with a code staff choose, e.g. XMAS2026.
+      code: z
+        .string()
+        .trim()
+        .toUpperCase()
+        .regex(/^[A-Z0-9][A-Z0-9-]{2,18}[A-Z0-9]$/, "Use 4 to 20 letters, numbers or dashes")
+        .optional(),
+      reason: z.string().trim().max(300).optional(),
+    }),
+  ),
   async (c) => {
     const b = c.req.valid("json");
+    if (b.code && b.count !== 1) throw new ApiError(422, "validation_failed", "A code of your own is for one card at a time");
     const { data: product, error } = await c.get("deps").db.from("gift_card_products").select("id, minutes").eq("id", b.productId).maybeSingle();
     if (error) throw mapDbError(error);
     if (!product) throw new ApiError(404, "not_found", "Gift card not found");
-    const codes = await insertCodes(
-      c,
-      b.count,
-      { kind: "gift_card", gift_product_id: product.id, gift_minutes: product.minutes, discount_type: "percent", discount_value: 10_000, max_uses: 1, created_by: c.get("operator").id },
-      b.reason,
-    );
+    const row: NewCode = { kind: "gift_card", gift_product_id: product.id, gift_minutes: product.minutes, discount_type: "percent", discount_value: 10_000, max_uses: 1, created_by: c.get("operator").id };
+    if (b.code) {
+      const { data, error: insertError } = await auditHeaders(c.get("deps").db.from("referral_codes").insert({ ...row, code: b.code }), c.get("operator").id, b.reason).select("*");
+      if (insertError?.code === "23505") throw new ApiError(409, "code_exists", `The code ${b.code} already exists. Choose another one.`);
+      if (insertError) throw mapDbError(insertError);
+      return c.json({ codes: data }, 201);
+    }
+    const codes = await insertCodes(c, b.count, row, b.reason);
     return c.json({ codes }, 201);
   },
 );

@@ -106,6 +106,16 @@ export function PackageDialog({
     }
   }
 
+  async function codeExists(code: string) {
+    try {
+      await api(`/pos/referrals/${encodeURIComponent(code)}`);
+      return true;
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 404) return false;
+      throw err;
+    }
+  }
+
   /** USB scanners type the code and press Enter. Typed text works the same way. */
   async function onScanKey(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter") return;
@@ -118,6 +128,9 @@ export function PackageDialog({
         const r = await api<{ member: MemberSummary }>("/pos/members/scan", { body: { code: value } });
         await applyMember(r.member);
       } else if (/^(rg:r:)?[23456789A-Za-z]{6}$/.test(value) && !value.includes("@")) {
+        await applyReferral(value);
+      } else if (/^[A-Za-z0-9][A-Za-z0-9-]{2,18}[A-Za-z0-9]$/.test(value) && (await codeExists(value))) {
+        // D134: a gift card with its own code, e.g. XMAS2026. Anything else is a member search.
         await applyReferral(value);
       } else {
         const r = await api<{ members: MemberSummary[] }>(`/pos/members/search?q=${encodeURIComponent(value)}`);

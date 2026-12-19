@@ -116,7 +116,8 @@ export interface ReferralSummary {
 /** Accepts a typed code (any case) or a scanned rg:r:<code>. */
 export async function getReferral(db: Db, input: string, now: Date): Promise<ReferralSummary> {
   const code = input.trim().replace(/^rg:r:/i, "").toUpperCase();
-  if (!/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/.test(code)) throw new ApiError(404, "not_found", "Referral code not found");
+  // Made codes are 6 characters; a gift card may have its own, 4 to 20 (D134).
+  if (!/^[A-Z0-9][A-Z0-9-]{2,18}[A-Z0-9]$/.test(code)) throw new ApiError(404, "not_found", "Referral code not found");
   const { data, error } = await db.from("referral_codes").select("*, gift_card_products(resource_type_id)").eq("code", code).maybeSingle();
   if (error) throw mapDbError(error);
   if (!data) throw new ApiError(404, "not_found", "Referral code not found");

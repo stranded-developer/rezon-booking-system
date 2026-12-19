@@ -297,6 +297,33 @@ describe("an order, from paying to playing", () => {
   });
 });
 
+describe("a gift card with a code of your own (D134)", () => {
+  const own = `XMAS-${run.toUpperCase()}`;
+
+  it("is made from what staff type, in capitals, once", async () => {
+    const r = await staff("/admin/referral-codes/gift-cards", { body: { productId: product(60).id, count: 1, code: ` ${own.toLowerCase()} ` } });
+    expect(r.status, JSON.stringify(r.json)).toBe(201);
+    expect(r.json.codes).toEqual([expect.objectContaining({ code: own, kind: "gift_card", gift_minutes: 60, activated_at: null })]);
+
+    const again = await staff("/admin/referral-codes/gift-cards", { body: { productId: product(90).id, count: 1, code: own.toLowerCase() } });
+    expect(again.status).toBe(409);
+    expect(again.json.error).toMatchObject({ code: "code_exists", message: `The code ${own} already exists. Choose another one.` });
+    expect((await staff("/admin/referral-codes/gift-cards", { body: { productId: product(60).id, count: 2, code: `B${own}` } })).status).toBe(422);
+    for (const bad of ["AB", "-XMAS", "XMAS 2026", "A".repeat(21)]) {
+      expect((await staff("/admin/referral-codes/gift-cards", { body: { productId: product(60).id, count: 1, code: bad } })).status).toBe(422);
+    }
+    expect((await api("/public/referral/check", { body: { code: own } })).json).toMatchObject({ valid: false, reason: "not_activated" });
+  });
+
+  it("is posted with an order like any card, then works", async () => {
+    const order = await buy([{ productId: product(60).id, quantity: 1 }]);
+    await deliver("checkout.session.completed", order.orderId, order.totalCents);
+    const r = await staff(`/admin/gift-orders/${order.orderId}/post`, { body: { codes: [own.toLowerCase()], trackingNumber: "2ABC123456702" } });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    expect((await api("/public/referral/check", { body: { code: own.toLowerCase() } })).json).toMatchObject({ valid: true });
+  });
+});
+
 describe("an order that isn't finished", () => {
   it("is refunded in full before it's posted", async () => {
     const order = await buy([{ productId: product(120).id, quantity: 1 }]);
