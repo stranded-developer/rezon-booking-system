@@ -206,6 +206,14 @@ function PostDialog({ order, onClose, onPosted }: { order: Order; onClose: () =>
           <h3 className="text-sm font-semibold">1. Make the label</h3>
           <p className="text-sm text-ink-400">On the MyPost Business website, make a parcel label to this address and print it.</p>
           <CopyAddress order={order} />
+          <a
+            href="https://auspost.com.au/mypost-business/orders/add/retail"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-9 items-center rounded-lg bg-ink-800 px-3 text-sm font-semibold ring-1 ring-ink-700 hover:bg-ink-700"
+          >
+            Make the label on Australia Post ↗
+          </a>
         </section>
 
         <section className="space-y-2">

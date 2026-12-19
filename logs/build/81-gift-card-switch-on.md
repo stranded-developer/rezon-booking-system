@@ -23,3 +23,5 @@ At the user's request, only the checks this change touches were run, not the who
 - **Not run:** the other API, database and browser tests, and the booking site's checks (no booking site code changed).
 
 **Live (2026-12-19, user approved):** `supabase db push` (only this migration), then `git push` (52824c4). All three Vercel deployments completed, the new Gift card window is in the live till's code, and the API is healthy. No live card was switched on to test it.
+
+**Added after:** Pack & post step 1 has a button that opens MyPost Business's new parcel label page in a new tab. The address is still copied across by hand. Checked with POS typecheck and lint.
