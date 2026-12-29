@@ -131,6 +131,7 @@ export type Database = {
           hold_expires_at: string | null
           id: string
           member_id: string | null
+          move_count: number
           party_size: number
           period: unknown
           pricing_snapshot: Json | null
@@ -159,6 +160,7 @@ export type Database = {
           hold_expires_at?: string | null
           id?: string
           member_id?: string | null
+          move_count?: number
           party_size?: number
           period: unknown
           pricing_snapshot?: Json | null
@@ -187,6 +189,7 @@ export type Database = {
           hold_expires_at?: string | null
           id?: string
           member_id?: string | null
+          move_count?: number
           party_size?: number
           period?: unknown
           pricing_snapshot?: Json | null
@@ -2540,6 +2543,7 @@ export type Database = {
           hold_expires_at: string | null
           id: string
           member_id: string | null
+          move_count: number
           party_size: number
           period: unknown
           pricing_snapshot: Json | null
@@ -2560,6 +2564,57 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      booking_move: {
+        Args: {
+          p_booking: string
+          p_now?: string
+          p_staff: string
+          p_start: string
+        }
+        Returns: {
+          cancel_reason: string | null
+          cancel_token_hash: string | null
+          cancelled_at: string | null
+          cancelled_by_staff_id: string | null
+          created_at: string
+          customer_id: string
+          experience_id: string | null
+          free_minutes_used: number
+          group_lead_id: string | null
+          gst_cents: number | null
+          hold_expires_at: string | null
+          id: string
+          member_id: string | null
+          move_count: number
+          party_size: number
+          period: unknown
+          pricing_snapshot: Json | null
+          ref: string
+          referral_code_id: string | null
+          refund_cents: number | null
+          resource_id: string
+          sim_setup: Json | null
+          status: string
+          stripe_checkout_session_id: string | null
+          stripe_payment_intent_id: string | null
+          total_cents: number | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "bookings"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      booking_move_options: {
+        Args: { p_booking: string; p_date: string; p_now?: string }
+        Returns: {
+          closed_online: boolean
+          free: boolean
+          start_time: string
+        }[]
       }
       booking_release_hold: { Args: { p_booking: string }; Returns: string }
       expire_stale_holds: { Args: { p_now?: string }; Returns: number }
@@ -2822,6 +2877,7 @@ export type Database = {
           hold_expires_at: string | null
           id: string
           member_id: string | null
+          move_count: number
           party_size: number
           period: unknown
           pricing_snapshot: Json | null

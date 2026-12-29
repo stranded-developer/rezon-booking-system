@@ -80,7 +80,7 @@ export default function BookingsPage() {
     <>
       <PageHeader
         title="Bookings"
-        description="Online bookings for a day. Cancel with a refund when the venue has to."
+        description="Online bookings for a day. Move one to another time, or cancel with a refund."
         actions={
           <div className="flex flex-wrap items-end gap-2">
             <Button size="sm" onClick={() => shiftDay(-1)} aria-label="Previous day">
@@ -159,7 +159,15 @@ export default function BookingsPage() {
       {open ? (
         <BookingDialog
           booking={open}
+          today={today}
+          day={date}
           onClose={() => setOpen(null)}
+          onMoved={(to) => {
+            setOpen(null);
+            // Follow the booking to its new day, where it now is.
+            setDate(to);
+            bookings.reload();
+          }}
           onChanged={() => {
             setOpen(null);
             bookings.reload();
@@ -170,7 +178,68 @@ export default function BookingsPage() {
   );
 }
 
-function BookingDialog({ booking, onClose, onChanged }: { booking: BookingRow; onClose: () => void; onChanged: () => void }) {
+/** D137: the same booking at another time. Same code and payment; the old time is free again. */
+function MoveBooking({ booking, today, day, onMoved }: { booking: BookingRow; today: string; day: string; onMoved: (date: string) => void }) {
+  const [date, setDate] = useState(day < today ? today : day);
+  return (
+    <div className="space-y-3 border-t border-ink-800 pt-4" data-testid="move-booking">
+      <h3 className="font-semibold">Move to another time</h3>
+      <p className="text-sm text-ink-400">Same booking code and same length. Nothing more to pay and nothing refunded; {booking.customer.email ? "the customer is emailed the new time." : "there is no email address, so tell the customer yourself."}</p>
+      <Field label="New date">
+        <Input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} className="max-w-44" />
+      </Field>
+      {/* Keyed by the day, so a time picked on one day is never sent with another. */}
+      {date ? <MoveTimes key={date} booking={booking} date={date} onMoved={onMoved} /> : null}
+    </div>
+  );
+}
+
+function MoveTimes({ booking, date, onMoved }: { booking: BookingRow; date: string; onMoved: (date: string) => void }) {
+  const { api } = usePos();
+  const action = useAction();
+  const [time, setTime] = useState<string | null>(null);
+  const options = useApiData<{ options: { time: string; free: boolean; closedOnline: boolean }[] }>(`/admin/bookings/${booking.id}/move-options?date=${date}`);
+  const times = options.data?.options;
+  const picked = times?.find((o) => o.time === time);
+
+  return (
+    <>
+      <ErrorNote error={options.error} />
+      {times?.length === 0 ? <p className="text-sm text-ink-400">No times left on this day.</p> : null}
+      <div role="group" aria-label="New start time" className="flex flex-wrap gap-2">
+        {times?.map((o) => (
+          <Button key={o.time} size="sm" variant={o.time === time ? "primary" : "secondary"} aria-pressed={o.time === time} disabled={!o.free || action.busy} title={o.free ? undefined : "Taken"} onClick={() => setTime(o.time)}>
+            <span className={`tnum ${o.free ? "" : "line-through"}`}>{o.time}</span>
+          </Button>
+        ))}
+      </div>
+      {picked?.closedOnline ? <p className="text-sm text-amber-300">This time is closed to online booking. You can still move the booking here.</p> : null}
+      <ErrorNote error={action.error} />
+      <Button
+        variant="primary"
+        className="w-full"
+        disabled={!picked || action.busy}
+        onClick={() =>
+          void action.run(async () => {
+            try {
+              await api(`/admin/bookings/${booking.id}/move`, { body: { date, startTime: time } });
+            } catch (err) {
+              // Someone may have just taken it: show what is free now.
+              setTime(null);
+              options.reload();
+              throw err;
+            }
+            onMoved(date);
+          })
+        }
+      >
+        {action.busy ? "Moving…" : time ? `Move booking to ${date}, ${time}` : "Choose a new time"}
+      </Button>
+    </>
+  );
+}
+
+function BookingDialog({ booking, today, day, onClose, onMoved, onChanged }: { booking: BookingRow; today: string; day: string; onClose: () => void; onMoved: (date: string) => void; onChanged: () => void }) {
   const { api } = usePos();
   const action = useAction();
   const [venueFault, setVenueFault] = useState(false);
@@ -191,7 +260,7 @@ function BookingDialog({ booking, onClose, onChanged }: { booking: BookingRow; o
       <div className="space-y-4">
         <div className="space-y-1">
           <Row label="What" value={`${booking.resourceType} · ${booking.resource}`} />
-          {booking.partySize && booking.partySize > 1 ? <Row label="Group" value={`${booking.partySize} people, a simulator each; cancelling this cancels all of them`} /> : null}
+          {booking.partySize && booking.partySize > 1 ? <Row label="Group" value={`${booking.partySize} people, a simulator each; moving or cancelling this does it for all of them`} /> : null}
           {booking.simSetup ? <Row label="Setup" value={setupText(booking.simSetup)} /> : null}
           <Row label="When" value={`${booking.venueDate}, ${booking.venueStartTime}–${booking.venueEndTime}`} />
           <Row label="Customer" value={booking.customer.name} />
@@ -204,10 +273,12 @@ function BookingDialog({ booking, onClose, onChanged }: { booking: BookingRow; o
           {booking.refundCents ? <Row label="Refunded" value={formatCents(booking.refundCents)} /> : null}
         </div>
 
+        {booking.status === "confirmed" && !booking.groupLeadRef ? <MoveBooking booking={booking} today={today} day={day} onMoved={onMoved} /> : null}
+
         {!cancellable ? (
           <p className="rounded-lg bg-ink-850 px-3 py-2 text-sm text-ink-400">
             {booking.groupLeadRef
-              ? `This simulator is part of group booking ${booking.groupLeadRef}. Open that booking to cancel the group.`
+              ? `This simulator is part of group booking ${booking.groupLeadRef}. Open that booking to move or cancel the group.`
               : booking.status === "cancelled"
                 ? "This booking is already cancelled."
                 : "Only confirmed bookings can be cancelled here."}

@@ -4,6 +4,8 @@ export interface IcsEvent {
   start: Date;
   end: Date;
   stamp: Date;
+  /** Goes up each time the event changes, so calendars replace the old one. */
+  sequence?: number;
   summary: string;
   description: string;
   location: string;
@@ -40,6 +42,7 @@ export function buildIcs(event: IcsEvent): string {
     "BEGIN:VEVENT",
     `UID:${event.uid}`,
     `DTSTAMP:${utc(event.stamp)}`,
+    ...(event.sequence ? [`SEQUENCE:${event.sequence}`] : []),
     `DTSTART:${utc(event.start)}`,
     `DTEND:${utc(event.end)}`,
     `SUMMARY:${escape(event.summary)}`,

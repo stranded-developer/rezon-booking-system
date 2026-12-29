@@ -8,7 +8,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import Stripe from "stripe";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hashBookingToken } from "../src/services/bookings.js";
-import { call, testContext, useOpeningHours, type CallOptions, type TestContext } from "./helpers.js";
+import { call, makeStaff, operatorToken, testContext, useOpeningHours, type CallOptions, type TestContext } from "./helpers.js";
 
 const at = (hhmm: string, day = "2030-02-11") => `${day}T${hhmm}:00+11:00`;
 const run = randomUUID().slice(0, 8);
@@ -503,5 +503,47 @@ describe("hold cleanup job", () => {
     expect(r.json.expired).toBeGreaterThanOrEqual(1);
     expect((await ctx.db.from("bookings").select("status").eq("id", booking.id).single()).data!.status).toBe("expired");
     ctx.clock.set(at("09:00"));
+  });
+});
+
+describe("moving a booking from the back office (D137)", () => {
+  it("shows the free times, moves it with the same code, frees the old time and emails the customer", async () => {
+    const owner = await makeStaff(ctx, "superadmin");
+    const auth = { jwt: owner.jwt, operatorToken: await operatorToken(ctx, owner) };
+    const email = `mover-${run}@raceground.test`;
+    const date = "2030-02-23";
+    const { data: code } = await ctx.db.from("referral_codes").insert({ discount_type: "fixed", discount_value: 10_000, max_uses: 1 }).select("code").single();
+    const held = await api("/bookings/hold", { body: holdBody({ date, startTime: "17:00", referralCode: code!.code, customer: { name: "Mia Mover", email }, expectedTotalCents: 0 }) });
+    expect(held.status, JSON.stringify(held.json)).toBe(201);
+    const id = held.json.bookingId as string;
+
+    const options = await api(`/admin/bookings/${id}/move-options?date=${date}`, auth);
+    expect(options.status, JSON.stringify(options.json)).toBe(200);
+    expect(options.json.options).toContainEqual({ time: "20:00", free: true, closedOnline: false });
+    expect(options.json.options.map((o: { time: string }) => o.time)).not.toContain("20:30");
+
+    expect((await api(`/admin/bookings/${id}/move`, { body: { date, startTime: "20:00" } })).status).toBe(401);
+    const moved = await api(`/admin/bookings/${id}/move`, { ...auth, body: { date, startTime: "20:00" } });
+    expect(moved.status, JSON.stringify(moved.json)).toBe(200);
+    expect(moved.json.booking).toMatchObject({ ref: held.json.ref, status: "confirmed", venueStartTime: "20:00", venueEndTime: "21:00" });
+
+    // The customer's own link shows the new time, and the old one is on sale again.
+    const link = await api(`/bookings/${held.json.ref}?token=${held.json.token}`);
+    expect(link.json.booking.venueStartTime).toBe("20:00");
+    const day = await api(`/public/availability?type=${typeId}&date=${date}`);
+    const free = (t: string) => day.json.slots.find((s: { time: string }) => s.time === t).availableResources;
+    expect([free("17:00"), free("20:00")]).toEqual([2, 1]);
+
+    const mail = ctx.email.outbox.find((m) => m.template === "booking_moved" && m.entityId === `${id}:moved:1`)!;
+    expect(mail.to).toBe(email);
+    expect(mail.subject).toContain("20:00");
+    expect(mail.text).toContain("Old time: Sat 23 Feb 2030, 17:00");
+    expect(mail.attachments![0]!.content).toContain("SEQUENCE:1");
+
+    // A second move is its own email, not a repeat of the first.
+    expect((await api(`/admin/bookings/${id}/move`, { ...auth, body: { date, startTime: "19:00" } })).status).toBe(200);
+    expect(ctx.email.outbox.some((m) => m.entityId === `${id}:moved:2`)).toBe(true);
+    const past = await api(`/admin/bookings/${id}/move`, { ...auth, body: { date: "2030-02-10", startTime: "19:00" } });
+    expect(past.json.error.code).toBe("invalid_time");
   });
 });

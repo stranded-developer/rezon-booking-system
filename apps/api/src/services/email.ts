@@ -9,6 +9,7 @@ export type EmailTemplate =
   | "booking_confirmed"
   | "booking_alert"
   | "booking_cancelled"
+  | "booking_moved"
   | "booking_payment_refunded"
   | "booking_reminder"
   | "tournament_entry_confirmed"

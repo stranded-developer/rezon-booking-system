@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Arrow, BarHeading } from "@/components/event-parts";
 import { Button, Field, Input, Notice, Row, Select, Wordmark } from "@/components/ui";
 import { api, ApiRequestError, errorMessage } from "@/lib/api";
@@ -90,6 +90,15 @@ function Shop({ cards, abandoned, saved }: { cards: GiftCard[]; abandoned: boole
   const [quoteState, setQuoteState] = useState<{ key: string; quote?: GiftQuote; error?: string } | null>(null);
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
+  const [added, setAdded] = useState(0);
+  const detailsRef = useRef<HTMLFieldSetElement>(null);
+
+  // Adding a card goes on to the form. After the render: the first card is what makes the form appear.
+  useEffect(() => {
+    if (added === 0) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    detailsRef.current?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+  }, [added]);
 
   useEffect(() => {
     // Nothing typed yet: saving now would wipe the cart we're about to bring back.
@@ -204,6 +213,7 @@ function Shop({ cards, abandoned, saved }: { cards: GiftCard[]; abandoned: boole
                 onClick={() => {
                   setInCart(chosen.id, (form.cart[chosen.id] ?? 0) + Math.min(quantity, room));
                   setQuantity(1);
+                  setAdded((n) => n + 1);
                 }}
               >
                 Add to cart <Arrow />
@@ -237,7 +247,7 @@ function Shop({ cards, abandoned, saved }: { cards: GiftCard[]; abandoned: boole
               </ul>
             </div>
 
-            <fieldset className="grid gap-4 sm:grid-cols-2">
+            <fieldset ref={detailsRef} className="grid scroll-mt-28 gap-4 sm:grid-cols-2">
               <legend className="display mb-4 text-lg">Post it to</legend>
               <div className="sm:col-span-2">
                 <Field label="Name on the parcel">

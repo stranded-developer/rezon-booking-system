@@ -50,6 +50,23 @@ test("a superadmin finds a booking and cancels it as the venue's fault", async (
   await expect(dialog.getByTestId("policy-refund")).toContainText("Less than 24 hours before the start");
   await shot(page, "admin-07-booking");
 
+  // D137: move it to the same time a week later. The page follows it there, with the same code.
+  const move = dialog.getByTestId("move-booking");
+  const later = new Date(Date.parse(`${f.adminBooking.date}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+  await expect(move.getByRole("button", { name: "Choose a new time" })).toBeDisabled();
+  await move.getByLabel("New date").fill(later);
+  await move.getByRole("button", { name: f.adminBooking.startTime, exact: true }).click();
+  await shot(page, "admin-07b-booking-move");
+  await move.getByRole("button", { name: `Move booking to ${later}, ${f.adminBooking.startTime}` }).click();
+  await expect(page.getByRole("textbox", { name: "Day" })).toHaveValue(later);
+  // And back again, so the cancellation below is the one inside 24 hours.
+  await page.getByRole("row", { name: new RegExp(f.adminBooking.ref) }).click();
+  await move.getByLabel("New date").fill(f.adminBooking.date);
+  await move.getByRole("button", { name: f.adminBooking.startTime, exact: true }).click();
+  await move.getByRole("button", { name: /^Move booking to/ }).click();
+  await expect(page.getByRole("textbox", { name: "Day" })).toHaveValue(f.adminBooking.date);
+  await page.getByRole("row", { name: new RegExp(f.adminBooking.ref) }).click();
+
   // A reason is required.
   const cancelButton = dialog.getByRole("button", { name: /Cancel booking and refund/ });
   await expect(cancelButton).toBeDisabled();

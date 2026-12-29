@@ -53,7 +53,14 @@ test("choose a session, fill the cart, and see the postage for the address", asy
 
   await page.getByRole("button", { name: new RegExp(`^${product.name}`) }).click();
   await page.getByRole("group", { name: "Quantity", exact: true }).getByRole("button", { name: "More" }).click();
+  // On a phone, where the form is well below the button: adding goes on to it by itself.
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Add to cart" }).click();
+  await expect(page.getByLabel("Name on the parcel")).toBeInViewport();
+  await page.waitForTimeout(800); // the smooth scroll settling, for the picture
+  await page.screenshot({ path: "test-results/screens/web-21b-gift-cards-added-phone.png" });
+  await page.setViewportSize(desktop);
   const summary = page.getByTestId("gift-summary");
   await expect(summary).toContainText(`2 × ${product.name}`);
   await expect(summary).toContainText("Enter a postcode");

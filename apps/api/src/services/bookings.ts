@@ -901,6 +901,8 @@ type BookingRow = {
   party_size: number;
   /** D106: set on a linked booking, the group's lead. */
   group_lead_id: string | null;
+  /** D137: times staff moved it. */
+  move_count: number;
 };
 
 /** D106: every simulator of a group, the lead's first. Just the one for anything else. */
@@ -1137,6 +1139,61 @@ export async function cancelBookingByCustomer(deps: AppDeps, ref: string, token:
   return cancelBooking(deps, b, { staffId: null, expectedRefundCents });
 }
 
+// ── Moving to another time (D137) ────────────────────────────────────────────
+/** The start times on a venue date this booking could move to: same length, same kind of thing. */
+export async function moveOptions(deps: AppDeps, bookingId: string, date: string) {
+  const { data, error } = await deps.db.rpc("booking_move_options", { p_booking: bookingId, p_date: date, p_now: deps.clock.now().toISOString() });
+  if (error) throw mapDbError(error);
+  return data.map((o) => ({ time: o.start_time, free: o.free, closedOnline: o.closed_online }));
+}
+
+/** Same booking, same code and payment, new time. The customer is emailed the new time. */
+export async function moveBooking(deps: AppDeps, before: BookingRow, to: { date: string; startTime: string }, staffId: string) {
+  const settings = await loadSettings(deps.db);
+  const tz = settings.timezone;
+  if (!isWallTime(to.startTime)) throw new ApiError(422, "validation_failed", "Start time must be HH:MM");
+  const startAt = localToInstant(to.date, to.startTime, tz);
+  if (toLocal(startAt, tz).label !== `${to.date} ${to.startTime}`) {
+    throw new ApiError(422, "invalid_time", "That time doesn't exist on this day (daylight saving change)");
+  }
+  const now = deps.clock.now();
+  const { error } = await deps.db.rpc("booking_move", {
+    p_booking: before.id,
+    p_staff: staffId,
+    p_start: new Date(startAt).toISOString(),
+    p_now: now.toISOString(),
+  });
+  if (error) throw mapDbError(error);
+
+  const b = await bookingById(deps, before.id);
+  if (b.customers.email) {
+    const { start, end } = parseRange(b.period);
+    const s = venueText(start, tz);
+    const old = venueText(parseRange(before.period).start, tz);
+    const what = whatAndWhere(b, await groupLabels(deps, b));
+    const ics = buildIcs({
+      uid: `${b.id}@raceground`,
+      start,
+      end,
+      stamp: now,
+      sequence: b.move_count,
+      summary: `Racegrounds: ${what}`,
+      description: `Booking ${b.ref}. Show this code at the counter.`,
+      location: settings.business_name ?? "Racegrounds",
+    });
+    await deps.email.send({
+      template: "booking_moved",
+      to: b.customers.email,
+      subject: `Racegrounds booking ${b.ref} moved: ${s.date} ${s.time}`,
+      text: `Hi ${b.customers.name},\n\nYour booking has moved to a new time.\n\nNew time: ${s.date}, ${s.time}–${venueText(end, tz).time} (Sydney time)\nOld time: ${old.date}, ${old.time}\n\nBooking code: ${b.ref} (the same as before)\n${what}\n\nThere is nothing more to pay. The link in your confirmation email still works and shows the new time. Please arrive ${settings.arrive_early_minutes} minutes before your session.\n\nRaceground`,
+      entity: "bookings",
+      entityId: `${b.id}:moved:${b.move_count}`,
+      attachments: [{ filename: `raceground-${b.ref}.ics`, contentType: "text/calendar; charset=utf-8; method=PUBLISH", content: ics }],
+    });
+  }
+  return summarize(b, tz);
+}
+
 // ── Emails ───────────────────────────────────────────────────────────────────
 export async function sendBookingConfirmation(deps: AppDeps, bookingId: string, token: string | null) {
   const { data, error } = await deps.db.from("bookings").select(BOOKING_SELECT).eq("id", bookingId).single();
@@ -1309,7 +1366,8 @@ export async function sendDayBeforeReminders(deps: AppDeps, budgetMs = REMINDER_
       subject: `See you tomorrow at Racegrounds: ${s.time}`,
       text: `Hi ${b.customers.name},\n\nA reminder of your booking tomorrow.\n\nBooking code: ${b.ref}\n${whatAndWhere(b, await groupLabels(deps, b))}\n${s.date}, ${s.time}–${venueText(end, tz).time} (Sydney time)\n\nPlease arrive ${settings.arrive_early_minutes} minutes before your session and show your booking code at the counter. Your session runs on the booked time: arriving late does not extend it. We hold your spot for ${settings.no_show_hold_minutes} minutes after the start time.\nCan't make it? Cancel with the link in your confirmation email: full refund up to 24 hours before the start. Within 24 hours no refund applies.\n\nRaceground`,
       entity: "bookings",
-      entityId: `${b.id}:reminder`,
+      // D137: a moved booking is reminded for its new date, even if the old one was already sent.
+      entityId: b.move_count > 0 ? `${b.id}:reminder:${tomorrow}` : `${b.id}:reminder`,
     });
     if (result.sent) sent += 1;
     else skipped += 1;
